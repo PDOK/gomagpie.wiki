@@ -93,11 +93,13 @@
 				
 				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/etl/create-search-index.go (75.0%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (90.9%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
-				<option value="file21">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
+				<option value="file21">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (90.9%)</option>
+				
+				<option value="file22">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -114,12 +116,16 @@
 		<pre class="file" id="file0" style="display: none">package main
 
 import (
+        "fmt"
         "log"
         "net"
         "os"
         "strconv"
 
+        "github.com/iancoleman/strcase"
+
         eng "github.com/PDOK/gomagpie/internal/engine"
+        "github.com/PDOK/gomagpie/internal/etl"
         "github.com/PDOK/gomagpie/internal/ogc"
         "github.com/urfave/cli/v2"
 
@@ -127,7 +133,7 @@ import (
 )
 
 var (
-        cliFlags = []cli.Flag{
+        serviceFlags = []cli.Flag{
                 &amp;cli.StringFlag{
                         Name:     "host",
                         Usage:    "bind host",
@@ -177,32 +183,86 @@ var (
                         EnvVars:  []string{"ENABLE_CORS"},
                 },
         }
+        commonDBFlags = []cli.Flag{
+                &amp;cli.StringFlag{
+                        Name:    "db-host",
+                        Value:   "localhost",
+                        EnvVars: []string{strcase.ToScreamingSnake("db-host")},
+                },
+                &amp;cli.IntFlag{
+                        Name:    "db-port",
+                        Value:   5432,
+                        EnvVars: []string{strcase.ToScreamingSnake("db-port")},
+                },
+                &amp;cli.StringFlag{
+                        Name:    "db-name",
+                        Usage:   "Connect to this database",
+                        EnvVars: []string{strcase.ToScreamingSnake("db-name")},
+                },
+                &amp;cli.StringFlag{
+                        Name:    "db-ssl-mode",
+                        Value:   "disable",
+                        EnvVars: []string{strcase.ToScreamingSnake("db-ssl-mode")},
+                },
+                &amp;cli.StringFlag{
+                        Name:    "db-username",
+                        Value:   "postgres",
+                        EnvVars: []string{strcase.ToScreamingSnake("db-username")},
+                },
+                &amp;cli.StringFlag{
+                        Name:    "db-password",
+                        Value:   "postgres",
+                        EnvVars: []string{strcase.ToScreamingSnake("db-password")},
+                },
+        }
 )
 
 func main() <span class="cov0" title="0">{
         app := cli.NewApp()
-        app.Name = "Gomagpie"
-        app.Usage = "Location search and geocoding API"
-        app.Flags = cliFlags
-        app.Action = func(c *cli.Context) error </span><span class="cov0" title="0">{
-                log.Printf("%s - %s\n", app.Name, app.Usage)
+        app.Name = "gomagpie"
+        app.Usage = "Run location search and geocoding API service, or use as CLI to support the ETL process for this service."
+        app.UseShortOptionHandling = true
+        app.Commands = []*cli.Command{
+                {
+                        Name:  "start-service",
+                        Usage: "Run location search and geocoding API service",
+                        Description: `
+Run location search and geocoding API service.
+`,
+                        Action: func(c *cli.Context) error </span><span class="cov0" title="0">{
+                                log.Println(c.Command.Usage)
 
-                address := net.JoinHostPort(c.String("host"), strconv.Itoa(c.Int("port")))
-                debugPort := c.Int("debug-port")
-                shutdownDelay := c.Int("shutdown-delay")
-                configFile := c.String("config-file")
-                trailingSlash := c.Bool("enable-trailing-slash")
-                cors := c.Bool("enable-cors")
+                                address := net.JoinHostPort(c.String("host"), strconv.Itoa(c.Int("port")))
+                                debugPort := c.Int("debug-port")
+                                shutdownDelay := c.Int("shutdown-delay")
+                                configFile := c.String("config-file")
+                                trailingSlash := c.Bool("enable-trailing-slash")
+                                cors := c.Bool("enable-cors")
 
-                // Engine encapsulates shared logic
-                engine, err := eng.NewEngine(configFile, trailingSlash, cors)
-                if err != nil </span><span class="cov0" title="0">{
-                        return err
-                }</span>
-                // Each OGC API building block makes use of said Engine
-                <span class="cov0" title="0">ogc.SetupBuildingBlocks(engine)
+                                // Engine encapsulates shared logic
+                                engine, err := eng.NewEngine(configFile, trailingSlash, cors)
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return err
+                                }</span>
+                                // Each OGC API building block makes use of said Engine
+                                <span class="cov0" title="0">ogc.SetupBuildingBlocks(engine)
 
-                return engine.Start(address, debugPort, shutdownDelay)</span>
+                                return engine.Start(address, debugPort, shutdownDelay)</span>
+                        },
+                        Flags: serviceFlags,
+                },
+                {
+                        Name:  "create-search-index",
+                        Usage: "Create search index",
+                        Description: `
+Create search index in database. This exists of a search table "search_index" with full text indices and prepared for partitioning
+`,
+                        Action: func(c *cli.Context) error <span class="cov0" title="0">{
+                                dbConn := flagsToDBConnStr(c)
+                                return etl.CreateSearchIndex(c.Context, dbConn)
+                        }</span>,
+                        Flags: commonDBFlags,
+                },
         }
 
         <span class="cov0" title="0">err := app.Run(os.Args)
@@ -210,6 +270,13 @@ func main() <span class="cov0" title="0">{
                 log.Fatal(err)
         }</span>
 }
+
+func flagsToDBConnStr(c *cli.Context) string <span class="cov0" title="0">{
+        return fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=%s&amp;application_name=%s",
+                c.String("db-username"), c.String("db-password"), net.JoinHostPort(c.String("db-host"),
+                        strconv.Itoa(c.Int("db-port"))), c.String("db-name"), c.String("db-ssl-mode"),
+                "gomagpie")
+}</span>
 </pre>
 		
 		<pre class="file" id="file1" style="display: none">package config
@@ -2302,7 +2369,81 @@ func Cast[M ~map[K]V, K comparable, V any](input M) map[K]any <span class="cov0"
 }
 </pre>
 		
-		<pre class="file" id="file19" style="display: none">package core
+		<pre class="file" id="file19" style="display: none">package etl
+
+import (
+        "context"
+        "fmt"
+        "log"
+
+        "github.com/jackc/pgx/v5"
+)
+
+func CreateSearchIndex(ctx context.Context, conn string) error <span class="cov8" title="1">{
+        db, err := pgx.Connect(ctx, conn)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("unable to connect to database: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">defer func(db *pgx.Conn, ctx context.Context) </span><span class="cov8" title="1">{
+                err := db.Close(ctx)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Printf("failed to close database connection: %s", err)
+                }</span>
+        }(db, ctx)
+
+        <span class="cov8" title="1">geometryType := `
+    create type geometry_type as enum ('POINT', 'MULTIPOINT', 'LINESTRING', 'MULTILINESTRING', 'POLYGON', 'MULTIPOLYGON');
+    `
+
+        _, err = db.Exec(ctx, geometryType)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Printf("Error creating geometryType: %v\n", err)
+        }</span>
+
+        <span class="cov8" title="1">searchIndexTable := `
+    create table if not exists search_index (
+                id                                         serial,
+                feature_id                         varchar (8)                         not null ,
+            collection_id                 text                                        not null,
+                collection_version         int                                         not null,
+                display_name                 text                                        not null,
+                suggest                         text                                        not null,
+                geometry_type                 geometry_type                        not null,
+                bbox                                 geometry(POLYGON,4326)        not null,
+            primary key (id, collection_id, collection_version)
+        ) partition by list(collection_id);
+    `
+
+        _, err = db.Exec(ctx, searchIndexTable)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Printf("Error creating searchIndexTable: %v\n", err)
+        }</span>
+
+        <span class="cov8" title="1">fullTextSearchColumn := `
+        alter table search_index add column ts TSVECTOR
+        generated always as (to_tsvector('dutch', suggest || display_name )) stored ;
+    `
+
+        _, err = db.Exec(ctx, fullTextSearchColumn)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Printf("Error creating fullTextSearchColumn: %v\n", err)
+        }</span>
+
+        <span class="cov8" title="1">ginIndex := `
+        create index ts_idx on search_index using gin(ts);
+    `
+
+        _, err = db.Exec(ctx, ginIndex)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Printf("Error creating ginIndex: %v\n", err)
+        }</span>
+
+        <span class="cov8" title="1">return err</span>
+}
+</pre>
+		
+		<pre class="file" id="file20" style="display: none">package core
 
 import (
         "net/http"
@@ -2399,7 +2540,7 @@ func (c *CommonCore) Conformance() http.HandlerFunc <span class="cov8" title="1"
 }
 </pre>
 		
-		<pre class="file" id="file20" style="display: none">package geospatial
+		<pre class="file" id="file21" style="display: none">package geospatial
 
 import (
         "net/http"
@@ -2487,7 +2628,7 @@ func (c *Collections) Collection() http.HandlerFunc <span class="cov8" title="1"
 }
 </pre>
 		
-		<pre class="file" id="file21" style="display: none">package ogc
+		<pre class="file" id="file22" style="display: none">package ogc
 
 import (
         "github.com/PDOK/gomagpie/internal/engine"
