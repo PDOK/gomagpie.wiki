@@ -59,7 +59,7 @@
 				
 				<option value="file1">github.com/PDOK/gomagpie/config/collections.go (72.2%)</option>
 				
-				<option value="file2">github.com/PDOK/gomagpie/config/config.go (84.1%)</option>
+				<option value="file2">github.com/PDOK/gomagpie/config/config.go (79.5%)</option>
 				
 				<option value="file3">github.com/PDOK/gomagpie/config/language.go (83.3%)</option>
 				
@@ -77,7 +77,7 @@
 				
 				<option value="file10">github.com/PDOK/gomagpie/internal/engine/problems.go (76.9%)</option>
 				
-				<option value="file11">github.com/PDOK/gomagpie/internal/engine/resources.go (87.5%)</option>
+				<option value="file11">github.com/PDOK/gomagpie/internal/engine/resources.go (68.8%)</option>
 				
 				<option value="file12">github.com/PDOK/gomagpie/internal/engine/router.go (90.0%)</option>
 				
@@ -93,13 +93,19 @@
 				
 				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/etl/create-search-index.go (75.0%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (77.1%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (82.8%)</option>
 				
-				<option value="file21">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (90.9%)</option>
+				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.4%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (77.8%)</option>
+				
+				<option value="file23">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
+				
+				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (90.9%)</option>
+				
+				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -122,6 +128,7 @@ import (
         "os"
         "strconv"
 
+        "github.com/PDOK/gomagpie/config"
         "github.com/iancoleman/strcase"
 
         eng "github.com/PDOK/gomagpie/internal/engine"
@@ -132,112 +139,149 @@ import (
         _ "go.uber.org/automaxprocs"
 )
 
+const (
+        appName = "gomagpie"
+
+        hostFlag                = "host"
+        portFlag                = "port"
+        debugPortFlag           = "debug-port"
+        shutdownDelayFlag       = "shutdown-delay"
+        configFileFlag          = "config-file"
+        enableTrailingSlashFlag = "enable-trailing-slash"
+        enableCorsFlag          = "enable-cors"
+        dbHostFlag              = "db-host"
+        dbNameFlag              = "db-name"
+        dbPasswordFlag          = "db-password"
+        dbPortFlag              = "db-port"
+        dbSslModeFlag           = "db-ssl-mode"
+        dbUsernameFlag          = "db-username"
+        searchIndexFlag         = "search-index"
+        fileFlag                = "file"
+        featureTableFlag        = "feature-table"
+        featureTableFidFlag     = "fid"
+        featureTableGeomFlag    = "geom"
+        pageSizeFlag            = "page-size"
+)
+
 var (
-        serviceFlags = []cli.Flag{
-                &amp;cli.StringFlag{
-                        Name:     "host",
+        serviceFlags = map[string]cli.Flag{
+                hostFlag: &amp;cli.StringFlag{
+                        Name:     hostFlag,
                         Usage:    "bind host",
                         Value:    "0.0.0.0",
                         Required: false,
-                        EnvVars:  []string{"HOST"},
+                        EnvVars:  []string{strcase.ToScreamingSnake(hostFlag)},
                 },
-                &amp;cli.IntFlag{
-                        Name:     "port",
+                portFlag: &amp;cli.IntFlag{
+                        Name:     portFlag,
                         Usage:    "bind port",
                         Value:    8080,
                         Required: false,
-                        EnvVars:  []string{"PORT"},
+                        EnvVars:  []string{strcase.ToScreamingSnake(portFlag)},
                 },
-                &amp;cli.IntFlag{
-                        Name:     "debug-port",
+                debugPortFlag: &amp;cli.IntFlag{
+                        Name:     debugPortFlag,
                         Usage:    "bind port for debug server (disabled by default), do not expose this port publicly",
                         Value:    -1,
                         Required: false,
-                        EnvVars:  []string{"DEBUG_PORT"},
+                        EnvVars:  []string{strcase.ToScreamingSnake(debugPortFlag)},
                 },
-                &amp;cli.IntFlag{
-                        Name:     "shutdown-delay",
+                shutdownDelayFlag: &amp;cli.IntFlag{
+                        Name:     shutdownDelayFlag,
                         Usage:    "delay (in seconds) before initiating graceful shutdown (e.g. useful in k8s to allow ingress controller to update their endpoints list)",
                         Value:    0,
                         Required: false,
-                        EnvVars:  []string{"SHUTDOWN_DELAY"},
+                        EnvVars:  []string{strcase.ToScreamingSnake(shutdownDelayFlag)},
                 },
-                &amp;cli.StringFlag{
-                        Name:     "config-file",
+                configFileFlag: &amp;cli.StringFlag{
+                        Name:     configFileFlag,
                         Usage:    "reference to YAML configuration file",
                         Required: true,
-                        EnvVars:  []string{"CONFIG_FILE"},
+                        EnvVars:  []string{strcase.ToScreamingSnake(configFileFlag)},
                 },
-                &amp;cli.BoolFlag{
-                        Name:     "enable-trailing-slash",
+                enableTrailingSlashFlag: &amp;cli.BoolFlag{
+                        Name:     enableTrailingSlashFlag,
                         Usage:    "allow API calls to URLs with a trailing slash.",
                         Value:    false, // to satisfy https://gitdocumentatie.logius.nl/publicatie/api/adr/#api-48
                         Required: false,
-                        EnvVars:  []string{"ALLOW_TRAILING_SLASH"},
+                        EnvVars:  []string{strcase.ToScreamingSnake(enableTrailingSlashFlag)},
                 },
-                &amp;cli.BoolFlag{
-                        Name:     "enable-cors",
+                enableCorsFlag: &amp;cli.BoolFlag{
+                        Name:     enableCorsFlag,
                         Usage:    "enable Cross-Origin Resource Sharing (CORS) as required by OGC API specs. Disable if you handle CORS elsewhere.",
                         Value:    false,
                         Required: false,
-                        EnvVars:  []string{"ENABLE_CORS"},
+                        EnvVars:  []string{strcase.ToScreamingSnake(enableCorsFlag)},
                 },
         }
-        commonDBFlags = []cli.Flag{
-                &amp;cli.StringFlag{
-                        Name:    "db-host",
+
+        commonDBFlags = map[string]cli.Flag{
+                dbHostFlag: &amp;cli.StringFlag{
+                        Name:    dbHostFlag,
                         Value:   "localhost",
-                        EnvVars: []string{strcase.ToScreamingSnake("db-host")},
+                        EnvVars: []string{strcase.ToScreamingSnake(dbHostFlag)},
                 },
-                &amp;cli.IntFlag{
-                        Name:    "db-port",
+                dbPortFlag: &amp;cli.IntFlag{
+                        Name:    dbPortFlag,
                         Value:   5432,
-                        EnvVars: []string{strcase.ToScreamingSnake("db-port")},
+                        EnvVars: []string{strcase.ToScreamingSnake(dbPortFlag)},
                 },
-                &amp;cli.StringFlag{
-                        Name:    "db-name",
+                dbNameFlag: &amp;cli.StringFlag{
+                        Name:    dbNameFlag,
                         Usage:   "Connect to this database",
-                        EnvVars: []string{strcase.ToScreamingSnake("db-name")},
+                        EnvVars: []string{strcase.ToScreamingSnake(dbNameFlag)},
                 },
-                &amp;cli.StringFlag{
-                        Name:    "db-ssl-mode",
+                dbSslModeFlag: &amp;cli.StringFlag{
+                        Name:    dbSslModeFlag,
                         Value:   "disable",
-                        EnvVars: []string{strcase.ToScreamingSnake("db-ssl-mode")},
+                        EnvVars: []string{strcase.ToScreamingSnake(dbSslModeFlag)},
                 },
-                &amp;cli.StringFlag{
-                        Name:    "db-username",
+                dbUsernameFlag: &amp;cli.StringFlag{
+                        Name:    dbUsernameFlag,
                         Value:   "postgres",
-                        EnvVars: []string{strcase.ToScreamingSnake("db-username")},
+                        EnvVars: []string{strcase.ToScreamingSnake(dbUsernameFlag)},
                 },
-                &amp;cli.StringFlag{
-                        Name:    "db-password",
+                dbPasswordFlag: &amp;cli.StringFlag{
+                        Name:    dbPasswordFlag,
                         Value:   "postgres",
-                        EnvVars: []string{strcase.ToScreamingSnake("db-password")},
+                        EnvVars: []string{strcase.ToScreamingSnake(dbPasswordFlag)},
                 },
         }
 )
 
+//nolint:funlen
 func main() <span class="cov0" title="0">{
         app := cli.NewApp()
-        app.Name = "gomagpie"
-        app.Usage = "Run location search and geocoding API service, or use as CLI to support the ETL process for this service."
+        app.Name = appName
+        app.Usage = "Run location search and geocoding API, or use as CLI to support the ETL process for this API."
         app.UseShortOptionHandling = true
         app.Commands = []*cli.Command{
                 {
                         Name:  "start-service",
-                        Usage: "Run location search and geocoding API service",
-                        Description: `
-Run location search and geocoding API service.
-`,
+                        Usage: "Start service to serve location API",
+                        Flags: []cli.Flag{
+                                serviceFlags[hostFlag],
+                                serviceFlags[portFlag],
+                                serviceFlags[debugPortFlag],
+                                serviceFlags[shutdownDelayFlag],
+                                serviceFlags[configFileFlag],
+                                serviceFlags[enableTrailingSlashFlag],
+                                serviceFlags[enableCorsFlag],
+                                commonDBFlags[dbPortFlag],
+                                commonDBFlags[dbNameFlag],
+                                commonDBFlags[dbUsernameFlag],
+                                commonDBFlags[dbPasswordFlag],
+                                commonDBFlags[dbSslModeFlag],
+                        },
                         Action: func(c *cli.Context) error </span><span class="cov0" title="0">{
                                 log.Println(c.Command.Usage)
 
-                                address := net.JoinHostPort(c.String("host"), strconv.Itoa(c.Int("port")))
-                                debugPort := c.Int("debug-port")
-                                shutdownDelay := c.Int("shutdown-delay")
-                                configFile := c.String("config-file")
-                                trailingSlash := c.Bool("enable-trailing-slash")
-                                cors := c.Bool("enable-cors")
+                                address := net.JoinHostPort(c.String(hostFlag), strconv.Itoa(c.Int(portFlag)))
+                                debugPort := c.Int(debugPortFlag)
+                                shutdownDelay := c.Int(shutdownDelayFlag)
+                                configFile := c.String(configFileFlag)
+                                trailingSlash := c.Bool(enableTrailingSlashFlag)
+                                cors := c.Bool(enableCorsFlag)
 
                                 // Engine encapsulates shared logic
                                 engine, err := eng.NewEngine(configFile, trailingSlash, cors)
@@ -249,19 +293,98 @@ Run location search and geocoding API service.
 
                                 return engine.Start(address, debugPort, shutdownDelay)</span>
                         },
-                        Flags: serviceFlags,
                 },
                 {
-                        Name:  "create-search-index",
-                        Usage: "Create search index",
-                        Description: `
-Create search index in database. This exists of a search table "search_index" with full text indices and prepared for partitioning
-`,
+                        Name:     "create-search-index",
+                        Category: "etl",
+                        Usage:    "Create empty search index in database",
+                        Flags: []cli.Flag{
+                                commonDBFlags[dbHostFlag],
+                                commonDBFlags[dbPortFlag],
+                                commonDBFlags[dbNameFlag],
+                                commonDBFlags[dbUsernameFlag],
+                                commonDBFlags[dbPasswordFlag],
+                                commonDBFlags[dbSslModeFlag],
+                                &amp;cli.PathFlag{
+                                        Name:     searchIndexFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(searchIndexFlag)},
+                                        Usage:    "Name of search index to create",
+                                        Required: true,
+                                        Value:    "search_index",
+                                },
+                        },
                         Action: func(c *cli.Context) error <span class="cov0" title="0">{
                                 dbConn := flagsToDBConnStr(c)
-                                return etl.CreateSearchIndex(c.Context, dbConn)
+                                return etl.CreateSearchIndex(dbConn, c.String(searchIndexFlag))
                         }</span>,
-                        Flags: commonDBFlags,
+                },
+                {
+                        Name:     "import-file",
+                        Category: "etl",
+                        Usage:    "Import file into search index",
+                        Flags: []cli.Flag{
+                                commonDBFlags[dbHostFlag],
+                                commonDBFlags[dbPortFlag],
+                                commonDBFlags[dbNameFlag],
+                                commonDBFlags[dbUsernameFlag],
+                                commonDBFlags[dbPasswordFlag],
+                                commonDBFlags[dbSslModeFlag],
+                                serviceFlags[configFileFlag],
+                                &amp;cli.PathFlag{
+                                        Name:     searchIndexFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(searchIndexFlag)},
+                                        Usage:    "Name of search index in which to import the given file",
+                                        Required: true,
+                                        Value:    "search_index",
+                                },
+                                &amp;cli.PathFlag{
+                                        Name:     fileFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(fileFlag)},
+                                        Usage:    "Path to (e.g GeoPackage) file to import",
+                                        Required: true,
+                                },
+                                &amp;cli.StringFlag{
+                                        Name:     featureTableFidFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(featureTableFidFlag)},
+                                        Usage:    "Name of feature ID field in file",
+                                        Required: true,
+                                        Value:    "fid",
+                                },
+                                &amp;cli.StringFlag{
+                                        Name:     featureTableGeomFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(featureTableGeomFlag)},
+                                        Usage:    "Name of geometry field in file",
+                                        Required: true,
+                                        Value:    "geom",
+                                },
+                                &amp;cli.StringFlag{
+                                        Name:     featureTableFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(featureTableFlag)},
+                                        Usage:    "Name of the table in given file to import",
+                                        Required: true,
+                                },
+                                &amp;cli.IntFlag{
+                                        Name:     pageSizeFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(pageSizeFlag)},
+                                        Usage:    "Page/batch size to use when extracting records from file",
+                                        Required: true,
+                                        Value:    10000,
+                                },
+                        },
+                        Action: func(c *cli.Context) error <span class="cov0" title="0">{
+                                dbConn := flagsToDBConnStr(c)
+                                cfg, err := config.NewConfig(c.Path(configFileFlag))
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return err
+                                }</span>
+                                <span class="cov0" title="0">featureTable := config.FeatureTable{
+                                        Name: c.String(featureTableFlag),
+                                        FID:  c.String(featureTableFidFlag),
+                                        Geom: c.String(featureTableGeomFlag),
+                                }
+                                return etl.ImportFile(cfg, c.String(searchIndexFlag), c.Path(fileFlag), featureTable,
+                                        c.Int(pageSizeFlag), dbConn)</span>
+                        },
                 },
         }
 
@@ -273,9 +396,8 @@ Create search index in database. This exists of a search table "search_index" wi
 
 func flagsToDBConnStr(c *cli.Context) string <span class="cov0" title="0">{
         return fmt.Sprintf("postgres://%s:%s@%s/%s?sslmode=%s&amp;application_name=%s",
-                c.String("db-username"), c.String("db-password"), net.JoinHostPort(c.String("db-host"),
-                        strconv.Itoa(c.Int("db-port"))), c.String("db-name"), c.String("db-ssl-mode"),
-                "gomagpie")
+                c.String(dbUsernameFlag), c.String(dbPasswordFlag), net.JoinHostPort(c.String(dbHostFlag),
+                        strconv.Itoa(c.Int(dbPortFlag))), c.String(dbNameFlag), c.String(dbSslModeFlag), appName)
 }</span>
 </pre>
 		
@@ -293,13 +415,16 @@ type GeoSpatialCollections []GeoSpatialCollection
 
 type GeoSpatialCollection struct {
         // Unique ID of the collection
-        ID string `yaml:"id" validate:"required" json:"id"`
+        ID string `yaml:"id" json:"id" validate:"required"`
 
         // Metadata describing the collection contents
         Metadata *GeoSpatialCollectionMetadata `yaml:"metadata,omitempty" json:"metadata,omitempty"`
 
         // Links pertaining to this collection (e.g., downloads, documentation)
         Links *CollectionLinks `yaml:"links,omitempty" json:"links,omitempty"`
+
+        // Search config related to location search/suggest
+        Search *Search `yaml:"search,omitempty" json:"search,omitempty"`
 }
 
 type GeoSpatialCollectionMetadata struct {
@@ -331,7 +456,6 @@ type GeoSpatialCollectionMetadata struct {
         StorageCrs *string `yaml:"storageCrs,omitempty" json:"storageCrs,omitempty" default:"http://www.opengis.net/def/crs/OGC/1.3/CRS84" validate:"startswith=http://www.opengis.net/def/crs"`
 }
 
-// +kubebuilder:object:generate=true
 type Extent struct {
         // Projection (SRS/CRS) to be used. When none is provided WGS84 (http://www.opengis.net/def/crs/OGC/1.3/CRS84) is used.
         Srs string `yaml:"srs,omitempty" json:"srs,omitempty" validate:"omitempty,startswith=EPSG:"`
@@ -343,7 +467,20 @@ type Extent struct {
         Interval []string `yaml:"interval,omitempty" json:"interval,omitempty" validate:"omitempty,len=2"`
 }
 
-// +kubebuilder:object:generate=true
+type Search struct {
+        // Fields that make up the display name and/or suggestions. These fields can be used as variables in the DisplayNameTemplate and SuggestTemplates.
+        Fields []string `yaml:"fields,omitempty" json:"fields,omitempty" validate:"required"`
+
+        // Template that indicates how a search record is displayed. Uses Go text/template syntax to reference fields.
+        DisplayNameTemplate string `yaml:"displayNameTemplate,omitempty" json:"displayNameTemplate,omitempty" validate:"required"`
+
+        // One or more optional templates that make up the autosuggestions. Uses Go text/template syntax to reference fields.
+        SuggestTemplates []string `yaml:"suggestTemplates,omitempty" json:"suggestTemplates,omitempty"`
+
+        // Version of the collection used to link to search results
+        Version int `yaml:"version,omitempty" json:"version,omitempty" default:"1"`
+}
+
 type CollectionLinks struct {
         // Links to downloads of entire collection. These will be rendered as rel=enclosure links
         // &lt;placeholder&gt;
@@ -527,20 +664,12 @@ type Config struct {
         // Location where resources (e.g. thumbnails) specific to the given dataset are hosted
         Resources *Resources `yaml:"resources,omitempty" json:"resources,omitempty"`
 
-        // Database to run the queries against
-        Database Database `yaml:"database" json:"database" validate:"required"`
-
         // Order in which collections should be returned.
         // When not specified collections are returned in alphabetic order.
         CollectionOrder []string `yaml:"collectionOrder,omitempty" json:"collectionOrder,omitempty"`
 
         // Collections offered through this API
         Collections GeoSpatialCollections `yaml:"collections,omitempty" json:"collections,omitempty" validate:"required,dive"`
-}
-
-type Database struct {
-        // ConnectionString to connect with backing database
-        ConnectionString string `yaml:"connectionString" json:"connectionString" validate:"required"`
 }
 
 type License struct {
@@ -622,7 +751,7 @@ func validateLocalPaths(config *Config) error <span class="cov8" title="1">{
         <span class="cov8" title="1">return nil</span>
 }
 
-func isExistingLocalDir(path string) bool <span class="cov8" title="1">{
+func isExistingLocalDir(path string) bool <span class="cov0" title="0">{
         fileInfo, err := os.Stat(path)
         return err == nil &amp;&amp; fileInfo.IsDir()
 }</span>
@@ -1734,7 +1863,7 @@ func newResourcesEndpoint(e *Engine) <span class="cov8" title="1">{
         if res == nil </span><span class="cov8" title="1">{
                 return
         }</span>
-        <span class="cov8" title="1">if res.Directory != nil &amp;&amp; *res.Directory != "" </span><span class="cov8" title="1">{
+        <span class="cov0" title="0">if res.Directory != nil &amp;&amp; *res.Directory != "" </span><span class="cov0" title="0">{
                 resourcesPath := strings.TrimSuffix(*res.Directory, "/resources")
                 e.Router.Handle("/resources/*", http.FileServer(http.Dir(resourcesPath)))
         }</span> else<span class="cov0" title="0"> if res.URL != nil &amp;&amp; res.URL.String() != "" </span><span class="cov0" title="0">{
@@ -2372,78 +2501,470 @@ func Cast[M ~map[K]V, K comparable, V any](input M) map[K]any <span class="cov0"
 		<pre class="file" id="file19" style="display: none">package etl
 
 import (
-        "context"
         "fmt"
         "log"
+        "strings"
 
-        "github.com/jackc/pgx/v5"
+        "github.com/PDOK/gomagpie/config"
+        "github.com/PDOK/gomagpie/internal/etl/extract"
+        "github.com/PDOK/gomagpie/internal/etl/load"
+        t "github.com/PDOK/gomagpie/internal/etl/transform"
 )
 
-func CreateSearchIndex(ctx context.Context, conn string) error <span class="cov8" title="1">{
-        db, err := pgx.Connect(ctx, conn)
+// Extract - the 'E' in ETL. Datasource agnostic interface to extract source data.
+type Extract interface {
+
+        // Extract raw records from source database to be transformed and loaded into target search index
+        Extract(table config.FeatureTable, fields []string, limit int, offset int) ([]t.RawRecord, error)
+
+        // Close connection to source database
+        Close()
+}
+
+// Transform - the 'T' in ETL. Logic to transform raw records to search index records
+type Transform interface {
+
+        // Transform each raw record in one or more search records depending on the given configuration
+        Transform(records []t.RawRecord, collection config.GeoSpatialCollection) ([]t.SearchIndexRecord, error)
+}
+
+// Load - the 'L' in ETL. Datasource agnostic interface to load data into target database.
+type Load interface {
+
+        // Init the target database by creating an empty search index
+        Init(index string) error
+
+        // Load records into search index
+        Load(records []t.SearchIndexRecord, index string) (int64, error)
+
+        // Close connection to target database
+        Close()
+}
+
+// CreateSearchIndex creates empty search index in target database
+func CreateSearchIndex(dbConn string, searchIndex string) error <span class="cov8" title="1">{
+        db, err := newTargetToLoad(dbConn)
         if err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("unable to connect to database: %w", err)
+                return err
+        }</span>
+        <span class="cov8" title="1">defer db.Close()
+        return db.Init(searchIndex)</span>
+}
+
+// ImportFile import source data into target search index using extract-transform-load principle
+func ImportFile(cfg *config.Config, searchIndex string, filePath string, table config.FeatureTable,
+        pageSize int, dbConn string) error <span class="cov8" title="1">{
+
+        log.Println("start importing")
+        collection, err := getCollectionForTable(cfg, table)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if collection.Search == nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("no search configuration found for feature table: %s", table.Name)
         }</span>
 
-        <span class="cov8" title="1">defer func(db *pgx.Conn, ctx context.Context) </span><span class="cov8" title="1">{
-                err := db.Close(ctx)
+        <span class="cov8" title="1">source, err := newSourceToExtract(filePath)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer source.Close()
+
+        target, err := newTargetToLoad(dbConn)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer target.Close()
+
+        transformer := newTransformer()
+
+        // import records in batches depending on page size
+        offset := 0
+        for </span><span class="cov8" title="1">{
+                sourceRecords, err := source.Extract(table, collection.Search.Fields, pageSize, offset)
                 if err != nil </span><span class="cov0" title="0">{
-                        log.Printf("failed to close database connection: %s", err)
+                        return fmt.Errorf("failed extracting source records: %w", err)
                 }</span>
-        }(db, ctx)
+                <span class="cov8" title="1">if len(sourceRecords) == 0 </span><span class="cov8" title="1">{
+                        break</span> // no more batches of records to extract
+                }
+                <span class="cov8" title="1">targetRecords, err := transformer.Transform(sourceRecords, collection)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("failed to transform raw records to search index records: %w", err)
+                }</span>
+                <span class="cov8" title="1">loaded, err := target.Load(targetRecords, searchIndex)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("failed loading records into target: %w", err)
+                }</span>
+                <span class="cov8" title="1">log.Printf("imported %d records into search index", loaded)
+                offset += pageSize</span>
+        }
 
-        <span class="cov8" title="1">geometryType := `
-    create type geometry_type as enum ('POINT', 'MULTIPOINT', 'LINESTRING', 'MULTILINESTRING', 'POLYGON', 'MULTIPOLYGON');
-    `
+        <span class="cov8" title="1">log.Println("done importing")
+        return nil</span>
+}
 
-        _, err = db.Exec(ctx, geometryType)
+func newSourceToExtract(filePath string) (Extract, error) <span class="cov8" title="1">{
+        if strings.HasSuffix(filePath, ".gpkg") </span><span class="cov8" title="1">{
+                return extract.NewGeoPackage(filePath)
+        }</span>
+        // add new sources here (csv, zip, parquet, etc)
+        <span class="cov0" title="0">return nil, fmt.Errorf("unsupported source file type: %s", filePath)</span>
+}
+
+func newTargetToLoad(dbConn string) (Load, error) <span class="cov8" title="1">{
+        if strings.HasPrefix(dbConn, "postgres:") </span><span class="cov8" title="1">{
+                return load.NewPostgis(dbConn)
+        }</span>
+        // add new targets here (elasticsearch, solr, etc)
+        <span class="cov0" title="0">return nil, fmt.Errorf("unsupported target database connection: %s", dbConn)</span>
+}
+
+func newTransformer() Transform <span class="cov8" title="1">{
+        return t.Transformer{}
+}</span>
+
+func getCollectionForTable(cfg *config.Config, table config.FeatureTable) (config.GeoSpatialCollection, error) <span class="cov8" title="1">{
+        for _, coll := range cfg.Collections </span><span class="cov8" title="1">{
+                if coll.ID == table.Name </span><span class="cov8" title="1">{
+                        return coll, nil
+                }</span>
+        }
+        <span class="cov0" title="0">return config.GeoSpatialCollection{}, fmt.Errorf("no configured collection for feature table: %s", table)</span>
+}
+</pre>
+		
+		<pre class="file" id="file20" style="display: none">package extract
+
+import (
+        "database/sql"
+        "errors"
+        "fmt"
+        "os"
+        "path"
+        "strings"
+        "sync"
+
+        "github.com/PDOK/gomagpie/config"
+        t "github.com/PDOK/gomagpie/internal/etl/transform"
+        "github.com/go-spatial/geom"
+        "github.com/jmoiron/sqlx"
+        "github.com/mattn/go-sqlite3"
+)
+
+const (
+        sqliteDriverName = "sqlite3_with_extensions"
+
+        // fid,minx,miny,maxx,maxy,geom_type
+        nrOfStandardFieldsInQuery = 6
+)
+
+var once sync.Once
+
+// Load sqlite (with extensions) once.
+//
+// Extensions are by default expected in /usr/lib. For spatialite you can
+// alternatively/optionally set SPATIALITE_LIBRARY_PATH.
+func loadDriver() <span class="cov8" title="1">{
+        once.Do(func() </span><span class="cov8" title="1">{
+                spatialite := path.Join(os.Getenv("SPATIALITE_LIBRARY_PATH"), "mod_spatialite")
+                driver := &amp;sqlite3.SQLiteDriver{Extensions: []string{spatialite}}
+                sql.Register(sqliteDriverName, driver)
+        }</span>)
+}
+
+type GeoPackage struct {
+        db *sqlx.DB
+}
+
+func NewGeoPackage(path string) (*GeoPackage, error) <span class="cov8" title="1">{
+        loadDriver()
+
+        conn := fmt.Sprintf("file:%s?mode=ro", path)
+        db, err := sqlx.Open(sqliteDriverName, conn)
         if err != nil </span><span class="cov0" title="0">{
-                log.Printf("Error creating geometryType: %v\n", err)
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">return &amp;GeoPackage{db}, nil</span>
+}
+
+func (g *GeoPackage) Close() <span class="cov8" title="1">{
+        _ = g.db.Close()
+}</span>
+
+func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, limit int, offset int) ([]t.RawRecord, error) <span class="cov8" title="1">{
+        if len(fields) == 0 </span><span class="cov0" title="0">{
+                return nil, errors.New("no fields provided to read from GeoPackage")
         }</span>
 
-        <span class="cov8" title="1">searchIndexTable := `
-    create table if not exists search_index (
+        // TODO we might need WGS84 transformation here of bbox
+        <span class="cov8" title="1">query := fmt.Sprintf(`
+                select %[3]s as fid,
+                    st_minx(castautomagic(%[4]s)) as bbox_minx, 
+                    st_miny(castautomagic(%[4]s)) as bbox_miny, 
+                    st_maxx(castautomagic(%[4]s)) as bbox_maxx, 
+                    st_maxy(castautomagic(%[4]s)) as bbox_maxy,
+                    st_geometrytype(castautomagic(%[4]s)) as geom_type,
+                    %[1]s -- all feature specific fields
+                from %[2]s 
+                limit :limit 
+                offset :offset`, strings.Join(fields, ","), table.Name, table.FID, table.Geom)
+
+        rows, err := g.db.NamedQuery(query, map[string]any{"limit": limit, "offset": offset})
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">defer rows.Close()
+
+        var result []t.RawRecord
+        for rows.Next() </span><span class="cov8" title="1">{
+                var row []any
+                if row, err = rows.SliceScan(); err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov8" title="1">if len(row) != len(fields)+nrOfStandardFieldsInQuery </span><span class="cov0" title="0">{
+                        return nil, fmt.Errorf("unexpected row length (%v)", len(row))
+                }</span>
+                <span class="cov8" title="1">result = append(result, mapRowToRawRecord(row, fields))</span>
+        }
+        <span class="cov8" title="1">return result, nil</span>
+}
+
+func mapRowToRawRecord(row []any, fields []string) t.RawRecord <span class="cov8" title="1">{
+        bbox := row[1:5]
+
+        return t.RawRecord{
+                FeatureID: row[0].(int64),
+                Bbox: &amp;geom.Extent{
+                        bbox[0].(float64),
+                        bbox[1].(float64),
+                        bbox[2].(float64),
+                        bbox[3].(float64),
+                },
+                GeometryType: row[5].(string),
+                FieldValues:  row[nrOfStandardFieldsInQuery : nrOfStandardFieldsInQuery+len(fields)],
+        }
+}</span>
+</pre>
+		
+		<pre class="file" id="file21" style="display: none">package load
+
+import (
+        "context"
+        "fmt"
+
+        t "github.com/PDOK/gomagpie/internal/etl/transform"
+        "github.com/jackc/pgx/v5"
+        pgxgeom "github.com/twpayne/pgx-geom"
+)
+
+type Postgis struct {
+        db  *pgx.Conn
+        ctx context.Context
+}
+
+func NewPostgis(dbConn string) (*Postgis, error) <span class="cov8" title="1">{
+        ctx := context.Background()
+        db, err := pgx.Connect(ctx, dbConn)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("unable to connect to database: %w", err)
+        }</span>
+        // add support for Go &lt;-&gt; PostGIS conversions
+        <span class="cov8" title="1">if err := pgxgeom.Register(ctx, db); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">return &amp;Postgis{db: db, ctx: ctx}, nil</span>
+}
+
+func (p *Postgis) Close() <span class="cov8" title="1">{
+        _ = p.db.Close(p.ctx)
+}</span>
+
+func (p *Postgis) Load(records []t.SearchIndexRecord, index string) (int64, error) <span class="cov8" title="1">{
+        loaded, err := p.db.CopyFrom(
+                p.ctx,
+                pgx.Identifier{index},
+                []string{"feature_id", "collection_id", "collection_version", "display_name", "suggest", "geometry_type", "bbox"},
+                pgx.CopyFromSlice(len(records), func(i int) ([]interface{}, error) </span><span class="cov8" title="1">{
+                        r := records[i]
+                        return []any{r.FeatureID, r.CollectionID, r.CollectionVersion, r.DisplayName, r.Suggest, r.GeometryType, r.Bbox}, nil
+                }</span>),
+        )
+        <span class="cov8" title="1">if err != nil </span><span class="cov0" title="0">{
+                return -1, fmt.Errorf("unable to copy records: %w", err)
+        }</span>
+        <span class="cov8" title="1">return loaded, nil</span>
+}
+
+// Init initialize search index
+func (p *Postgis) Init(index string) error <span class="cov8" title="1">{
+        geometryType := `create type geometry_type as enum ('POINT', 'MULTIPOINT', 'LINESTRING', 'MULTILINESTRING', 'POLYGON', 'MULTIPOLYGON');`
+        _, err := p.db.Exec(p.ctx, geometryType)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating geometry type: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">searchIndexTable := fmt.Sprintf(`
+        create table if not exists %[1]s (
                 id                                         serial,
                 feature_id                         varchar (8)                         not null ,
-            collection_id                 text                                        not null,
+                collection_id                 text                                        not null,
                 collection_version         int                                         not null,
                 display_name                 text                                        not null,
                 suggest                         text                                        not null,
                 geometry_type                 geometry_type                        not null,
-                bbox                                 geometry(POLYGON,4326)        not null,
-            primary key (id, collection_id, collection_version)
-        ) partition by list(collection_id);
-    `
-
-        _, err = db.Exec(ctx, searchIndexTable)
+                bbox                                 geometry(polygon, %[2]d) null,
+                primary key (id, collection_id, collection_version)
+        ) -- partition by list(collection_id);`, index, t.WGS84) // TODO partitioning comes later
+        _, err = p.db.Exec(p.ctx, searchIndexTable)
         if err != nil </span><span class="cov0" title="0">{
-                log.Printf("Error creating searchIndexTable: %v\n", err)
+                return fmt.Errorf("error creating search index table: %w", err)
         }</span>
 
-        <span class="cov8" title="1">fullTextSearchColumn := `
-        alter table search_index add column ts TSVECTOR
-        generated always as (to_tsvector('dutch', suggest || display_name )) stored ;
-    `
-
-        _, err = db.Exec(ctx, fullTextSearchColumn)
+        <span class="cov8" title="1">fullTextSearchColumn := fmt.Sprintf(`
+                alter table %[1]s add column ts tsvector 
+            generated always as (to_tsvector('dutch', suggest || display_name )) stored;`, index)
+        _, err = p.db.Exec(p.ctx, fullTextSearchColumn)
         if err != nil </span><span class="cov0" title="0">{
-                log.Printf("Error creating fullTextSearchColumn: %v\n", err)
+                return fmt.Errorf("error creating full-text search column: %w", err)
         }</span>
 
-        <span class="cov8" title="1">ginIndex := `
-        create index ts_idx on search_index using gin(ts);
-    `
-
-        _, err = db.Exec(ctx, ginIndex)
+        <span class="cov8" title="1">ginIndex := fmt.Sprintf(`create index ts_idx on  %[1]s using gin(ts);`, index)
+        _, err = p.db.Exec(p.ctx, ginIndex)
         if err != nil </span><span class="cov0" title="0">{
-                log.Printf("Error creating ginIndex: %v\n", err)
+                return fmt.Errorf("error creating GIN index: %w", err)
         }</span>
-
         <span class="cov8" title="1">return err</span>
 }
 </pre>
 		
-		<pre class="file" id="file20" style="display: none">package core
+		<pre class="file" id="file22" style="display: none">package transform
+
+import (
+        "bytes"
+        "errors"
+        "fmt"
+        "strconv"
+        "strings"
+        "text/template"
+
+        "github.com/PDOK/gomagpie/config"
+        "github.com/go-spatial/geom"
+        pggeom "github.com/twpayne/go-geom" // this lib has a large overlap with github.com/go-spatial/geom but we need it to integrate with postgres
+)
+
+const WGS84 = 4326
+
+type RawRecord struct {
+        FeatureID    int64
+        FieldValues  []any
+        Bbox         *geom.Extent
+        GeometryType string
+}
+
+type SearchIndexRecord struct {
+        FeatureID         string
+        CollectionID      string
+        CollectionVersion int
+        DisplayName       string
+        Suggest           string
+        GeometryType      string
+        Bbox              *pggeom.Polygon
+}
+
+type Transformer struct{}
+
+func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
+        result := make([]SearchIndexRecord, 0, len(records))
+        for _, r := range records </span><span class="cov8" title="1">{
+                fieldValuesByName, err := slicesToMap(collection.Search.Fields, r.FieldValues)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov8" title="1">displayName, err := t.renderTemplate(collection.Search.DisplayNameTemplate, fieldValuesByName)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov8" title="1">suggestions := make([]string, 0, len(collection.Search.SuggestTemplates))
+                for _, suggestTemplate := range collection.Search.SuggestTemplates </span><span class="cov8" title="1">{
+                        suggestion, err := t.renderTemplate(suggestTemplate, fieldValuesByName)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return nil, err
+                        }</span>
+                        <span class="cov8" title="1">suggestions = append(suggestions, suggestion)</span>
+                }
+                <span class="cov8" title="1">bbox, err := r.transformBbox()
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+
+                // create target record(s)
+                <span class="cov8" title="1">for _, suggestion := range suggestions </span><span class="cov8" title="1">{
+                        resultRecord := SearchIndexRecord{
+                                FeatureID:         strconv.FormatInt(r.FeatureID, 10),
+                                CollectionID:      collection.ID,
+                                CollectionVersion: collection.Search.Version,
+                                DisplayName:       displayName,
+                                Suggest:           suggestion,
+                                GeometryType:      r.GeometryType,
+                                Bbox:              bbox,
+                        }
+                        result = append(result, resultRecord)
+                }</span>
+        }
+        <span class="cov8" title="1">return result, nil</span>
+}
+
+func (t Transformer) renderTemplate(templateFromConfig string, fieldValuesByName map[string]any) (string, error) <span class="cov8" title="1">{
+        parsedTemplate, err := template.New("").Parse(templateFromConfig)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">var b bytes.Buffer
+        if err = parsedTemplate.Execute(&amp;b, fieldValuesByName); err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">return b.String(), err</span>
+}
+
+func (r RawRecord) transformBbox() (*pggeom.Polygon, error) <span class="cov8" title="1">{
+        if strings.EqualFold(r.GeometryType, "POINT") </span><span class="cov8" title="1">{
+                r.Bbox = r.Bbox.ExpandBy(0.1) // create valid bbox in case original geom is a point by expanding it a bit
+        }</span>
+        <span class="cov8" title="1">if r.Bbox.Area() &lt;= 0 </span><span class="cov0" title="0">{
+                return nil, errors.New("bbox area must be greater than zero")
+        }</span>
+        // convert bbox to polygon type supported by Postgres db driver
+        <span class="cov8" title="1">polygon, err := pggeom.NewPolygon(pggeom.XY).SetCoords([][]pggeom.Coord{{
+                {r.Bbox.MinX(), r.Bbox.MinY()},
+                {r.Bbox.MaxX(), r.Bbox.MinY()},
+                {r.Bbox.MaxX(), r.Bbox.MaxY()},
+                {r.Bbox.MinX(), r.Bbox.MaxY()},
+                {r.Bbox.MinX(), r.Bbox.MinY()},
+        }})
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">polygon = polygon.SetSRID(WGS84)
+        if polygon.Area() &lt;= 0 </span><span class="cov0" title="0">{
+                return nil, errors.New("polygon area must be greater than zero")
+        }</span>
+        <span class="cov8" title="1">return polygon, nil</span>
+}
+
+func slicesToMap(keys []string, values []any) (map[string]any, error) <span class="cov8" title="1">{
+        if len(keys) != len(values) </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("slices must be of the same length, got %d keys and %d values", len(keys), len(values))
+        }</span>
+        <span class="cov8" title="1">result := make(map[string]any, len(keys))
+        for i := range keys </span><span class="cov8" title="1">{
+                result[keys[i]] = values[i]
+        }</span>
+        <span class="cov8" title="1">return result, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file23" style="display: none">package core
 
 import (
         "net/http"
@@ -2540,7 +3061,7 @@ func (c *CommonCore) Conformance() http.HandlerFunc <span class="cov8" title="1"
 }
 </pre>
 		
-		<pre class="file" id="file21" style="display: none">package geospatial
+		<pre class="file" id="file24" style="display: none">package geospatial
 
 import (
         "net/http"
@@ -2628,7 +3149,7 @@ func (c *Collections) Collection() http.HandlerFunc <span class="cov8" title="1"
 }
 </pre>
 		
-		<pre class="file" id="file22" style="display: none">package ogc
+		<pre class="file" id="file25" style="display: none">package ogc
 
 import (
         "github.com/PDOK/gomagpie/internal/engine"
