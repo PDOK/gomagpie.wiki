@@ -67,7 +67,7 @@
 				
 				<option value="file5">github.com/PDOK/gomagpie/internal/engine/contentnegotiation.go (90.4%)</option>
 				
-				<option value="file6">github.com/PDOK/gomagpie/internal/engine/engine.go (69.2%)</option>
+				<option value="file6">github.com/PDOK/gomagpie/internal/engine/engine.go (68.5%)</option>
 				
 				<option value="file7">github.com/PDOK/gomagpie/internal/engine/health.go (50.0%)</option>
 				
@@ -1271,7 +1271,7 @@ func (e *Engine) RenderTemplates(urlPath string, breadcrumbs []Breadcrumb, keys 
 }</span>
 
 // RenderTemplatesWithParams renders both HTMl and non-HTML templates depending on the format given in the TemplateKey.
-func (e *Engine) RenderTemplatesWithParams(urlPath string, params any, breadcrumbs []Breadcrumb, keys ...TemplateKey) <span class="cov8" title="1">{
+func (e *Engine) RenderTemplatesWithParams(urlPath string, params any, breadcrumbs []Breadcrumb, keys ...TemplateKey) <span class="cov0" title="0">{
         e.renderTemplates(urlPath, params, breadcrumbs, true, keys...)
 }</span>
 
@@ -3069,7 +3069,6 @@ import (
         "net/http"
 
         "github.com/PDOK/gomagpie/internal/engine"
-        "github.com/go-chi/chi/v5"
 )
 
 const (
@@ -3095,32 +3094,13 @@ func NewCollections(e *engine.Engine) *Collections <span class="cov8" title="1">
                         collectionsBreadcrumbs,
                         engine.NewTemplateKey(templatesDir+"collections.go.json"),
                         engine.NewTemplateKey(templatesDir+"collections.go.html"))
-
-                for _, coll := range e.Config.AllCollections().Unique() </span><span class="cov8" title="1">{
-                        title := coll.ID
-                        if coll.Metadata != nil &amp;&amp; coll.Metadata.Title != nil </span><span class="cov8" title="1">{
-                                title = *coll.Metadata.Title
-                        }</span>
-                        <span class="cov8" title="1">collectionBreadcrumbs := collectionsBreadcrumbs
-                        collectionBreadcrumbs = append(collectionBreadcrumbs, []engine.Breadcrumb{
-                                {
-                                        Name: title,
-                                        Path: "collections/" + coll.ID,
-                                },
-                        }...)
-                        e.RenderTemplatesWithParams(CollectionsPath+"/"+coll.ID, coll, nil,
-                                engine.NewTemplateKeyWithName(templatesDir+"collection.go.json", coll.ID))
-                        e.RenderTemplatesWithParams(CollectionsPath+"/"+coll.ID, coll, collectionBreadcrumbs,
-                                engine.NewTemplateKeyWithName(templatesDir+"collection.go.html", coll.ID))</span>
-                }
-        }
+        }</span>
 
         <span class="cov8" title="1">instance := &amp;Collections{
                 engine: e,
         }
 
         e.Router.Get(CollectionsPath, instance.Collections())
-        e.Router.Get(CollectionsPath+"/{collectionId}", instance.Collection())
 
         return instance</span>
 }
@@ -3129,23 +3109,6 @@ func NewCollections(e *engine.Engine) *Collections <span class="cov8" title="1">
 func (c *Collections) Collections() http.HandlerFunc <span class="cov8" title="1">{
         return func(w http.ResponseWriter, r *http.Request) </span><span class="cov8" title="1">{
                 key := engine.NewTemplateKeyWithLanguage(templatesDir+"collections.go."+c.engine.CN.NegotiateFormat(r), c.engine.CN.NegotiateLanguage(w, r))
-                c.engine.ServePage(w, r, key)
-        }</span>
-}
-
-// Collection provides METADATA about a specific collection. To get the CONTENTS of a collection each OGC API
-// building block must provide a separate/specific endpoint.
-//
-// For example in:
-// - OGC API Features you would have: /collections/{collectionId}/items
-// - OGC API Tiles could have: /collections/{collectionId}/tiles
-// - OGC API Maps could have: /collections/{collectionId}/map
-// - OGC API 3d GeoVolumes would have: /collections/{collectionId}/3dtiles
-func (c *Collections) Collection() http.HandlerFunc <span class="cov8" title="1">{
-        return func(w http.ResponseWriter, r *http.Request) </span><span class="cov8" title="1">{
-                collectionID := chi.URLParam(r, "collectionId")
-
-                key := engine.NewTemplateKeyWithNameAndLanguage(templatesDir+"collection.go."+c.engine.CN.NegotiateFormat(r), collectionID, c.engine.CN.NegotiateLanguage(w, r))
                 c.engine.ServePage(w, r, key)
         }</span>
 }
