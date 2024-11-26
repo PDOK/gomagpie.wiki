@@ -57,9 +57,9 @@
 				
 				<option value="file0">github.com/PDOK/gomagpie/cmd/main.go (0.0%)</option>
 				
-				<option value="file1">github.com/PDOK/gomagpie/config/collections.go (72.2%)</option>
+				<option value="file1">github.com/PDOK/gomagpie/config/collections.go (88.9%)</option>
 				
-				<option value="file2">github.com/PDOK/gomagpie/config/config.go (79.5%)</option>
+				<option value="file2">github.com/PDOK/gomagpie/config/config.go (84.1%)</option>
 				
 				<option value="file3">github.com/PDOK/gomagpie/config/language.go (83.3%)</option>
 				
@@ -77,7 +77,7 @@
 				
 				<option value="file10">github.com/PDOK/gomagpie/internal/engine/problems.go (76.9%)</option>
 				
-				<option value="file11">github.com/PDOK/gomagpie/internal/engine/resources.go (68.8%)</option>
+				<option value="file11">github.com/PDOK/gomagpie/internal/engine/resources.go (87.5%)</option>
 				
 				<option value="file12">github.com/PDOK/gomagpie/internal/engine/router.go (90.0%)</option>
 				
@@ -103,7 +103,7 @@
 				
 				<option value="file23">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
-				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (90.9%)</option>
+				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (100.0%)</option>
 				
 				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
@@ -267,6 +267,7 @@ func main() <span class="cov0" title="0">{
                                 serviceFlags[configFileFlag],
                                 serviceFlags[enableTrailingSlashFlag],
                                 serviceFlags[enableCorsFlag],
+                                commonDBFlags[dbHostFlag],
                                 commonDBFlags[dbPortFlag],
                                 commonDBFlags[dbNameFlag],
                                 commonDBFlags[dbUsernameFlag],
@@ -283,13 +284,15 @@ func main() <span class="cov0" title="0">{
                                 trailingSlash := c.Bool(enableTrailingSlashFlag)
                                 cors := c.Bool(enableCorsFlag)
 
+                                dbConn := flagsToDBConnStr(c)
+
                                 // Engine encapsulates shared logic
                                 engine, err := eng.NewEngine(configFile, trailingSlash, cors)
                                 if err != nil </span><span class="cov0" title="0">{
                                         return err
                                 }</span>
                                 // Each OGC API building block makes use of said Engine
-                                <span class="cov0" title="0">ogc.SetupBuildingBlocks(engine)
+                                <span class="cov0" title="0">ogc.SetupBuildingBlocks(engine, dbConn)
 
                                 return engine.Start(address, debugPort, shutdownDelay)</span>
                         },
@@ -497,7 +500,7 @@ func (c *Config) HasCollections() bool <span class="cov8" title="1">{
 // AllCollections get all collections - with  for example features, tiles, 3d tiles - offered through this OGC API.
 // Results are returned in alphabetic or literal order.
 func (c *Config) AllCollections() GeoSpatialCollections <span class="cov8" title="1">{
-        if len(c.CollectionOrder) &gt; 0 </span><span class="cov0" title="0">{
+        if len(c.CollectionOrder) &gt; 0 </span><span class="cov8" title="1">{
                 sortByLiteralOrder(c.Collections, c.CollectionOrder)
         }</span> else<span class="cov8" title="1"> {
                 sortByAlphabet(c.Collections)
@@ -556,12 +559,12 @@ func sortByAlphabet(collection []GeoSpatialCollection) <span class="cov8" title=
         })
 }
 
-func sortByLiteralOrder(collections []GeoSpatialCollection, literalOrder []string) <span class="cov0" title="0">{
+func sortByLiteralOrder(collections []GeoSpatialCollection, literalOrder []string) <span class="cov8" title="1">{
         collectionOrderIndex := make(map[string]int)
-        for i, id := range literalOrder </span><span class="cov0" title="0">{
+        for i, id := range literalOrder </span><span class="cov8" title="1">{
                 collectionOrderIndex[id] = i
         }</span>
-        <span class="cov0" title="0">sort.Slice(collections, func(i, j int) bool </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">sort.Slice(collections, func(i, j int) bool </span><span class="cov8" title="1">{
                 // sort according to the explicit/literal order specified in OgcAPICollectionOrder
                 return collectionOrderIndex[collections[i].ID] &lt; collectionOrderIndex[collections[j].ID]
         }</span>)
@@ -751,7 +754,7 @@ func validateLocalPaths(config *Config) error <span class="cov8" title="1">{
         <span class="cov8" title="1">return nil</span>
 }
 
-func isExistingLocalDir(path string) bool <span class="cov0" title="0">{
+func isExistingLocalDir(path string) bool <span class="cov8" title="1">{
         fileInfo, err := os.Stat(path)
         return err == nil &amp;&amp; fileInfo.IsDir()
 }</span>
@@ -1852,7 +1855,6 @@ import (
         "log"
         "net/http"
         "net/url"
-        "strings"
 
         "github.com/go-chi/chi/v5"
 )
@@ -1863,9 +1865,9 @@ func newResourcesEndpoint(e *Engine) <span class="cov8" title="1">{
         if res == nil </span><span class="cov8" title="1">{
                 return
         }</span>
-        <span class="cov0" title="0">if res.Directory != nil &amp;&amp; *res.Directory != "" </span><span class="cov0" title="0">{
-                resourcesPath := strings.TrimSuffix(*res.Directory, "/resources")
-                e.Router.Handle("/resources/*", http.FileServer(http.Dir(resourcesPath)))
+        <span class="cov8" title="1">if res.Directory != nil &amp;&amp; *res.Directory != "" </span><span class="cov8" title="1">{
+                resourcesPath := *res.Directory
+                e.Router.Handle("/resources/*", http.StripPrefix("/resources", http.FileServer(http.Dir(resourcesPath))))
         }</span> else<span class="cov0" title="0"> if res.URL != nil &amp;&amp; res.URL.String() != "" </span><span class="cov0" title="0">{
                 e.Router.Get("/resources/*", proxy(e.ReverseProxy, res.URL.String()))
         }</span>
@@ -3125,7 +3127,7 @@ func NewCollections(e *engine.Engine) *Collections <span class="cov8" title="1">
 
 // Collections returns list of collections
 func (c *Collections) Collections() http.HandlerFunc <span class="cov8" title="1">{
-        return func(w http.ResponseWriter, r *http.Request) </span><span class="cov0" title="0">{
+        return func(w http.ResponseWriter, r *http.Request) </span><span class="cov8" title="1">{
                 key := engine.NewTemplateKeyWithLanguage(templatesDir+"collections.go."+c.engine.CN.NegotiateFormat(r), c.engine.CN.NegotiateLanguage(w, r))
                 c.engine.ServePage(w, r, key)
         }</span>
@@ -3157,7 +3159,7 @@ import (
         "github.com/PDOK/gomagpie/internal/ogc/common/geospatial"
 )
 
-func SetupBuildingBlocks(engine *engine.Engine) <span class="cov8" title="1">{
+func SetupBuildingBlocks(engine *engine.Engine, _ string) <span class="cov8" title="1">{
         // OGC Common Part 1, will always be started
         core.NewCommonCore(engine)
 
@@ -3165,6 +3167,8 @@ func SetupBuildingBlocks(engine *engine.Engine) <span class="cov8" title="1">{
         if engine.Config.HasCollections() </span><span class="cov8" title="1">{
                 geospatial.NewCollections(engine)
         }</span>
+
+        // TODO Something with the dbConnString param in PDOK-17118
 }
 </pre>
 		
