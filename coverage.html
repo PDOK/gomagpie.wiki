@@ -95,7 +95,7 @@
 				
 				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (77.1%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (82.8%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (83.9%)</option>
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.4%)</option>
 				
@@ -479,6 +479,11 @@ type Search struct {
 
         // One or more optional templates that make up the autosuggestions. Uses Go text/template syntax to reference fields.
         SuggestTemplates []string `yaml:"suggestTemplates,omitempty" json:"suggestTemplates,omitempty"`
+
+        // SQLite WHERE clause to filter features when importing/ETL-ing
+        // (Without the WHERE keyword, only the clause)
+        // +Optional
+        ETLFilter string `yaml:"etlFilter,omitempty" json:"etlFilter,omitempty"`
 
         // Version of the collection used to link to search results
         Version int `yaml:"version,omitempty" json:"version,omitempty" default:"1"`
@@ -2540,7 +2545,7 @@ import (
 type Extract interface {
 
         // Extract raw records from source database to be transformed and loaded into target search index
-        Extract(table config.FeatureTable, fields []string, limit int, offset int) ([]t.RawRecord, error)
+        Extract(table config.FeatureTable, fields []string, where string, limit int, offset int) ([]t.RawRecord, error)
 
         // Close connection to source database
         Close()
@@ -2606,7 +2611,7 @@ func ImportFile(cfg *config.Config, searchIndex string, filePath string, table c
         // import records in batches depending on page size
         offset := 0
         for </span><span class="cov8" title="1">{
-                sourceRecords, err := source.Extract(table, collection.Search.Fields, pageSize, offset)
+                sourceRecords, err := source.Extract(table, collection.Search.Fields, collection.Search.ETLFilter, pageSize, offset)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed extracting source records: %w", err)
                 }</span>
@@ -2717,9 +2722,12 @@ func (g *GeoPackage) Close() <span class="cov8" title="1">{
         _ = g.db.Close()
 }</span>
 
-func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, limit int, offset int) ([]t.RawRecord, error) <span class="cov8" title="1">{
+func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, where string, limit int, offset int) ([]t.RawRecord, error) <span class="cov8" title="1">{
         if len(fields) == 0 </span><span class="cov0" title="0">{
                 return nil, errors.New("no fields provided to read from GeoPackage")
+        }</span>
+        <span class="cov8" title="1">if where != "" </span><span class="cov8" title="1">{
+                where = "where " + where
         }</span>
 
         // TODO we might need WGS84 transformation here of bbox
@@ -2732,8 +2740,9 @@ func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, limit i
                     st_geometrytype(castautomagic(%[4]s)) as geom_type,
                     %[1]s -- all feature specific fields
                 from %[2]s 
+                %[5]s 
                 limit :limit 
-                offset :offset`, strings.Join(fields, ","), table.Name, table.FID, table.Geom)
+                offset :offset`, strings.Join(fields, ","), table.Name, table.FID, table.Geom, where)
 
         rows, err := g.db.NamedQuery(query, map[string]any{"limit": limit, "offset": offset})
         if err != nil </span><span class="cov0" title="0">{
