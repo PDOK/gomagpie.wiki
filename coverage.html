@@ -59,7 +59,7 @@
 				
 				<option value="file1">github.com/PDOK/gomagpie/config/collections.go (88.9%)</option>
 				
-				<option value="file2">github.com/PDOK/gomagpie/config/config.go (84.1%)</option>
+				<option value="file2">github.com/PDOK/gomagpie/config/config.go (83.3%)</option>
 				
 				<option value="file3">github.com/PDOK/gomagpie/config/language.go (83.3%)</option>
 				
@@ -93,7 +93,7 @@
 				
 				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (77.1%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (78.0%)</option>
 				
 				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (83.9%)</option>
 				
@@ -147,6 +147,7 @@ const (
         debugPortFlag           = "debug-port"
         shutdownDelayFlag       = "shutdown-delay"
         configFileFlag          = "config-file"
+        collectionIDFlag        = "collection-id"
         enableTrailingSlashFlag = "enable-trailing-slash"
         enableCorsFlag          = "enable-cors"
         dbHostFlag              = "db-host"
@@ -198,6 +199,12 @@ var (
                         Usage:    "reference to YAML configuration file",
                         Required: true,
                         EnvVars:  []string{strcase.ToScreamingSnake(configFileFlag)},
+                },
+                collectionIDFlag: &amp;cli.StringFlag{
+                        Name:     collectionIDFlag,
+                        Usage:    "reference to collection ID in the config file",
+                        Required: true,
+                        EnvVars:  []string{strcase.ToScreamingSnake(collectionIDFlag)},
                 },
                 enableTrailingSlashFlag: &amp;cli.BoolFlag{
                         Name:     enableTrailingSlashFlag,
@@ -333,6 +340,7 @@ func main() <span class="cov0" title="0">{
                                 commonDBFlags[dbPasswordFlag],
                                 commonDBFlags[dbSslModeFlag],
                                 serviceFlags[configFileFlag],
+                                serviceFlags[collectionIDFlag],
                                 &amp;cli.PathFlag{
                                         Name:     searchIndexFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(searchIndexFlag)},
@@ -385,7 +393,12 @@ func main() <span class="cov0" title="0">{
                                         FID:  c.String(featureTableFidFlag),
                                         Geom: c.String(featureTableGeomFlag),
                                 }
-                                return etl.ImportFile(cfg, c.String(searchIndexFlag), c.Path(fileFlag), featureTable,
+                                collectionID := c.String(collectionIDFlag)
+                                collection := config.CollectionByID(cfg, collectionID)
+                                if collection == nil </span><span class="cov0" title="0">{
+                                        return fmt.Errorf("no configured collection found with id: %s", collectionID)
+                                }</span>
+                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), featureTable,
                                         c.Int(pageSizeFlag), dbConn)</span>
                         },
                 },
@@ -790,6 +803,15 @@ func isExistingLocalDir(path string) bool <span class="cov8" title="1">{
         fileInfo, err := os.Stat(path)
         return err == nil &amp;&amp; fileInfo.IsDir()
 }</span>
+
+func CollectionByID(cfg *Config, id string) *GeoSpatialCollection <span class="cov8" title="1">{
+        for _, coll := range cfg.Collections </span><span class="cov8" title="1">{
+                if coll.ID == id </span><span class="cov8" title="1">{
+                        return &amp;coll
+                }</span>
+        }
+        <span class="cov0" title="0">return nil</span>
+}
 </pre>
 		
 		<pre class="file" id="file3" style="display: none">package config
@@ -2586,15 +2608,11 @@ func CreateSearchIndex(dbConn string, searchIndex string) error <span class="cov
 }
 
 // ImportFile import source data into target search index using extract-transform-load principle
-func ImportFile(cfg *config.Config, searchIndex string, filePath string, table config.FeatureTable,
+func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, table config.FeatureTable,
         pageSize int, dbConn string) error <span class="cov8" title="1">{
 
         log.Println("start importing")
-        collection, err := getCollectionForTable(cfg, table)
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-        <span class="cov8" title="1">if collection.Search == nil </span><span class="cov0" title="0">{
+        if collection.Search == nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("no search configuration found for feature table: %s", table.Name)
         }</span>
 
@@ -2657,15 +2675,6 @@ func newTargetToLoad(dbConn string) (Load, error) <span class="cov8" title="1">{
 func newTransformer() Transform <span class="cov8" title="1">{
         return t.Transformer{}
 }</span>
-
-func getCollectionForTable(cfg *config.Config, table config.FeatureTable) (config.GeoSpatialCollection, error) <span class="cov8" title="1">{
-        for _, coll := range cfg.Collections </span><span class="cov8" title="1">{
-                if coll.ID == table.Name </span><span class="cov8" title="1">{
-                        return coll, nil
-                }</span>
-        }
-        <span class="cov0" title="0">return config.GeoSpatialCollection{}, fmt.Errorf("no configured collection for feature table: %s", table)</span>
-}
 </pre>
 		
 		<pre class="file" id="file20" style="display: none">package extract
