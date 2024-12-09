@@ -1761,7 +1761,7 @@ func newOpenAPIRouter(doc *openapi3.T) routers.Router <span class="cov8" title="
 func renderOpenAPITemplate(config *gomagpieconfig.Config, fileName string, params any) []byte <span class="cov8" title="1">{
         file := filepath.Clean(fileName)
         files := []string{problems, file} // add problems template too since it's an "include" template
-        parsed := texttemplate.Must(texttemplate.New(filepath.Base(file)).Funcs(globalTemplateFuncs).ParseFiles(files...))
+        parsed := texttemplate.Must(texttemplate.New(filepath.Base(file)).Funcs(GlobalTemplateFuncs).ParseFiles(files...))
 
         var rendered bytes.Buffer
         if err := parsed.Execute(&amp;rendered, &amp;TemplateData{Config: config, Params: params}); err != nil </span><span class="cov0" title="0">{
@@ -2261,7 +2261,7 @@ func (t *Templates) renderNonHTMLTemplate(parsed *texttemplate.Template, params 
 }
 
 func (t *Templates) createTemplateFuncs(lang language.Tag) map[string]any <span class="cov8" title="1">{
-        return combineFuncMaps(globalTemplateFuncs, texttemplate.FuncMap{
+        return combineFuncMaps(GlobalTemplateFuncs, texttemplate.FuncMap{
                 // create func just-in-time based on TemplateKey
                 "i18n": func(messageID string) htmltemplate.HTML </span><span class="cov8" title="1">{
                         localizer := t.localizers[lang]
@@ -2293,7 +2293,7 @@ import (
 )
 
 var (
-        globalTemplateFuncs texttemplate.FuncMap
+        GlobalTemplateFuncs texttemplate.FuncMap
         linkRegex           = regexp.MustCompile(`^https?://\S+$`)
 )
 
@@ -2307,9 +2307,10 @@ func init() <span class="cov8" title="1">{
                 "bytessize":  bytesSize,
                 "isdate":     isDate,
                 "islink":     isLink,
+                "firstupper": firstUpper,
         }
         sprigFuncs := sprig.FuncMap() // we also support https://github.com/go-task/slim-sprig functions
-        globalTemplateFuncs = combineFuncMaps(customFuncs, sprigFuncs)
+        GlobalTemplateFuncs = combineFuncMaps(customFuncs, sprigFuncs)
 }</span>
 
 // combine given FuncMaps
@@ -2396,6 +2397,10 @@ func isLink(v any) bool <span class="cov8" title="1">{
         }</span>
         <span class="cov8" title="1">return false</span>
 }
+
+func firstUpper(s string) string <span class="cov8" title="1">{
+        return strings.ToUpper(s[0:1]) + s[1:]
+}</span>
 </pre>
 		
 		<pre class="file" id="file16" style="display: none">package util
@@ -2896,6 +2901,7 @@ import (
         "text/template"
 
         "github.com/PDOK/gomagpie/config"
+        "github.com/PDOK/gomagpie/internal/engine"
         "github.com/go-spatial/geom"
         pggeom "github.com/twpayne/go-geom" // this lib has a large overlap with github.com/go-spatial/geom but we need it to integrate with postgres
 )
@@ -2963,7 +2969,7 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
 }
 
 func (t Transformer) renderTemplate(templateFromConfig string, fieldValuesByName map[string]any) (string, error) <span class="cov8" title="1">{
-        parsedTemplate, err := template.New("").Parse(templateFromConfig)
+        parsedTemplate, err := template.New("").Funcs(engine.GlobalTemplateFuncs).Parse(templateFromConfig)
         if err != nil </span><span class="cov0" title="0">{
                 return "", err
         }</span>
