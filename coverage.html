@@ -99,13 +99,15 @@
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.4%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (77.8%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/extend_values.go (90.4%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (77.6%)</option>
 				
-				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (100.0%)</option>
+				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
-				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
+				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (100.0%)</option>
+				
+				<option value="file26">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -162,6 +164,7 @@ const (
         featureTableFidFlag     = "fid"
         featureTableGeomFlag    = "geom"
         pageSizeFlag            = "page-size"
+        substitutionFileFlag    = "substitution-file"
 )
 
 var (
@@ -224,14 +227,16 @@ var (
 
         commonDBFlags = map[string]cli.Flag{
                 dbHostFlag: &amp;cli.StringFlag{
-                        Name:    dbHostFlag,
-                        Value:   "localhost",
-                        EnvVars: []string{strcase.ToScreamingSnake(dbHostFlag)},
+                        Name:     dbHostFlag,
+                        Value:    "localhost",
+                        Required: false,
+                        EnvVars:  []string{strcase.ToScreamingSnake(dbHostFlag)},
                 },
                 dbPortFlag: &amp;cli.IntFlag{
-                        Name:    dbPortFlag,
-                        Value:   5432,
-                        EnvVars: []string{strcase.ToScreamingSnake(dbPortFlag)},
+                        Name:     dbPortFlag,
+                        Value:    5432,
+                        Required: false,
+                        EnvVars:  []string{strcase.ToScreamingSnake(dbPortFlag)},
                 },
                 dbNameFlag: &amp;cli.StringFlag{
                         Name:    dbNameFlag,
@@ -239,19 +244,22 @@ var (
                         EnvVars: []string{strcase.ToScreamingSnake(dbNameFlag)},
                 },
                 dbSslModeFlag: &amp;cli.StringFlag{
-                        Name:    dbSslModeFlag,
-                        Value:   "disable",
-                        EnvVars: []string{strcase.ToScreamingSnake(dbSslModeFlag)},
+                        Name:     dbSslModeFlag,
+                        Value:    "disable",
+                        Required: false,
+                        EnvVars:  []string{strcase.ToScreamingSnake(dbSslModeFlag)},
                 },
                 dbUsernameFlag: &amp;cli.StringFlag{
-                        Name:    dbUsernameFlag,
-                        Value:   "postgres",
-                        EnvVars: []string{strcase.ToScreamingSnake(dbUsernameFlag)},
+                        Name:     dbUsernameFlag,
+                        Value:    "postgres",
+                        Required: false,
+                        EnvVars:  []string{strcase.ToScreamingSnake(dbUsernameFlag)},
                 },
                 dbPasswordFlag: &amp;cli.StringFlag{
-                        Name:    dbPasswordFlag,
-                        Value:   "postgres",
-                        EnvVars: []string{strcase.ToScreamingSnake(dbPasswordFlag)},
+                        Name:     dbPasswordFlag,
+                        Value:    "postgres",
+                        Required: false,
+                        EnvVars:  []string{strcase.ToScreamingSnake(dbPasswordFlag)},
                 },
         }
 )
@@ -319,7 +327,7 @@ func main() <span class="cov0" title="0">{
                                         Name:     searchIndexFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(searchIndexFlag)},
                                         Usage:    "Name of search index to create",
-                                        Required: true,
+                                        Required: false,
                                         Value:    "search_index",
                                 },
                         },
@@ -345,7 +353,7 @@ func main() <span class="cov0" title="0">{
                                         Name:     searchIndexFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(searchIndexFlag)},
                                         Usage:    "Name of search index in which to import the given file",
-                                        Required: true,
+                                        Required: false,
                                         Value:    "search_index",
                                 },
                                 &amp;cli.PathFlag{
@@ -354,18 +362,24 @@ func main() <span class="cov0" title="0">{
                                         Usage:    "Path to (e.g GeoPackage) file to import",
                                         Required: true,
                                 },
+                                &amp;cli.PathFlag{
+                                        Name:     substitutionFileFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(substitutionFileFlag)},
+                                        Usage:    "Path to csv file containing substitutions used to generate suggestions",
+                                        Required: true,
+                                },
                                 &amp;cli.StringFlag{
                                         Name:     featureTableFidFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(featureTableFidFlag)},
                                         Usage:    "Name of feature ID field in file",
-                                        Required: true,
+                                        Required: false,
                                         Value:    "fid",
                                 },
                                 &amp;cli.StringFlag{
                                         Name:     featureTableGeomFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(featureTableGeomFlag)},
                                         Usage:    "Name of geometry field in file",
-                                        Required: true,
+                                        Required: false,
                                         Value:    "geom",
                                 },
                                 &amp;cli.StringFlag{
@@ -378,7 +392,7 @@ func main() <span class="cov0" title="0">{
                                         Name:     pageSizeFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(pageSizeFlag)},
                                         Usage:    "Page/batch size to use when extracting records from file",
-                                        Required: true,
+                                        Required: false,
                                         Value:    10000,
                                 },
                         },
@@ -398,7 +412,7 @@ func main() <span class="cov0" title="0">{
                                 if collection == nil </span><span class="cov0" title="0">{
                                         return fmt.Errorf("no configured collection found with id: %s", collectionID)
                                 }</span>
-                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), featureTable,
+                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), c.Path(substitutionFileFlag), featureTable,
                                         c.Int(pageSizeFlag), dbConn)</span>
                         },
                 },
@@ -2586,7 +2600,7 @@ type Extract interface {
 type Transform interface {
 
         // Transform each raw record in one or more search records depending on the given configuration
-        Transform(records []t.RawRecord, collection config.GeoSpatialCollection) ([]t.SearchIndexRecord, error)
+        Transform(records []t.RawRecord, collection config.GeoSpatialCollection, substitutionFile string) ([]t.SearchIndexRecord, error)
 }
 
 // Load - the 'L' in ETL. Datasource agnostic interface to load data into target database.
@@ -2613,7 +2627,7 @@ func CreateSearchIndex(dbConn string, searchIndex string) error <span class="cov
 }
 
 // ImportFile import source data into target search index using extract-transform-load principle
-func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, table config.FeatureTable,
+func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, substitutionFile string, table config.FeatureTable,
         pageSize int, dbConn string) error <span class="cov8" title="1">{
 
         log.Println("start importing")
@@ -2645,7 +2659,7 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                 <span class="cov8" title="1">if len(sourceRecords) == 0 </span><span class="cov8" title="1">{
                         break</span> // no more batches of records to extract
                 }
-                <span class="cov8" title="1">targetRecords, err := transformer.Transform(sourceRecords, collection)
+                <span class="cov8" title="1">targetRecords, err := transformer.Transform(sourceRecords, collection, substitutionFile)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed to transform raw records to search index records: %w", err)
                 }</span>
@@ -2893,6 +2907,144 @@ func (p *Postgis) Init(index string) error <span class="cov8" title="1">{
 		<pre class="file" id="file22" style="display: none">package transform
 
 import (
+        "encoding/csv"
+        "os"
+        "strings"
+)
+
+func generateFieldValuesSubstitutions(fieldValuesByName map[string]any, substitutionFile string) ([]map[string]any, error) <span class="cov8" title="1">{
+        substitutions, err := readSubstitutionsFile(substitutionFile)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">var fieldValuesByNameExtensions = make(map[string][]string)
+        for key, value := range fieldValuesByName </span><span class="cov8" title="1">{
+                valueSubstitutions, err := applySubstitutions(value.(string), substitutions)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov8" title="1">fieldValuesByNameExtensions[key] = valueSubstitutions</span>
+        }
+        <span class="cov8" title="1">return generateAllFieldValuesByName(fieldValuesByNameExtensions), err</span>
+}
+
+// Transform a map[string][]string into a []map[string]string using the cartesian product, i.e.
+// - both maps have the same keys
+// - values exist for all possible combinations
+func generateAllFieldValuesByName(input map[string][]string) []map[string]any <span class="cov8" title="1">{
+        keys := []string{}
+        values := [][]string{}
+
+        for key, vals := range input </span><span class="cov8" title="1">{
+                keys = append(keys, key)
+                values = append(values, vals)
+        }</span>
+
+        <span class="cov8" title="1">return generateCombinations(keys, values, 0, make(map[string]any))</span>
+}
+
+// Recursively generate all combinations
+func generateCombinations(keys []string, values [][]string, keyDepth int, current map[string]any) []map[string]any <span class="cov8" title="1">{
+        var result []map[string]any
+        if keyDepth == len(keys) </span><span class="cov8" title="1">{
+                newEntry := make(map[string]any)
+                for k, v := range current </span><span class="cov8" title="1">{
+                        newEntry[k] = v
+                }</span>
+                <span class="cov8" title="1">return []map[string]any{newEntry}</span>
+        }
+
+        <span class="cov8" title="1">for _, val := range values[keyDepth] </span><span class="cov8" title="1">{
+                current[keys[keyDepth]] = val
+                partialResult := generateCombinations(keys, values, keyDepth+1, current)
+                result = append(result, partialResult...)
+        }</span>
+
+        <span class="cov8" title="1">return result</span>
+}
+
+func applySubstitutions(input string, substitutions map[string]string) ([]string, error) <span class="cov8" title="1">{
+        inputLower := strings.ToLower(input)
+        var results []string
+        results = append(results, inputLower)
+
+        for oldChar, newChar := range substitutions </span><span class="cov8" title="1">{
+                if strings.Contains(inputLower, oldChar) </span><span class="cov8" title="1">{
+                        for i := 0; i &lt; strings.Count(inputLower, oldChar); i++ </span><span class="cov8" title="1">{
+                                substituted, err := replaceNth(inputLower, oldChar, newChar, i+1)
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return nil, err
+                                }</span>
+                                <span class="cov8" title="1">subCombinations, err := applySubstitutions(substituted, substitutions)
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return nil, err
+                                }</span>
+                                <span class="cov8" title="1">results = append(results, subCombinations...)</span>
+                        }
+                }
+        }
+
+        <span class="cov8" title="1">return uniqueSlice(results), nil</span>
+}
+
+func replaceNth(input, oldChar, newChar string, nthIndex int) (string, error) <span class="cov8" title="1">{
+        count := 0
+        result := strings.Builder{}
+
+        for i := 0; i &lt; len(input); i++ </span><span class="cov8" title="1">{
+                if strings.HasPrefix(input[i:], oldChar) </span><span class="cov8" title="1">{
+                        count++
+                        if count == nthIndex </span><span class="cov8" title="1">{
+                                result.WriteString(newChar)
+                                i += len(oldChar) - 1
+                                continue</span>
+                        }
+                }
+                <span class="cov8" title="1">err := result.WriteByte(input[i])
+                if err != nil </span><span class="cov0" title="0">{
+                        return "", err
+                }</span>
+        }
+        <span class="cov8" title="1">return result.String(), nil</span>
+}
+
+func uniqueSlice(s []string) []string <span class="cov8" title="1">{
+        var results []string
+        seen := make(map[string]bool)
+        for _, entry := range s </span><span class="cov8" title="1">{
+                if !seen[entry] </span><span class="cov8" title="1">{
+                        seen[entry] = true
+                        results = append(results, entry)
+                }</span>
+        }
+        <span class="cov8" title="1">return results</span>
+}
+
+func readSubstitutionsFile(filepath string) (map[string]string, error) <span class="cov8" title="1">{
+        substitutions := make(map[string]string)
+
+        file, err := os.Open(filepath)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">defer file.Close()
+
+        reader := csv.NewReader(file)
+        records, err := reader.ReadAll()
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">for _, row := range records </span><span class="cov8" title="1">{
+                substitutions[row[0]] = row[1]
+        }</span>
+        <span class="cov8" title="1">return substitutions, err</span>
+}
+</pre>
+		
+		<pre class="file" id="file23" style="display: none">package transform
+
+import (
         "bytes"
         "errors"
         "fmt"
@@ -2927,7 +3079,7 @@ type SearchIndexRecord struct {
 
 type Transformer struct{}
 
-func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
+func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection, substitutionFile string) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
         result := make([]SearchIndexRecord, 0, len(records))
         for _, r := range records </span><span class="cov8" title="1">{
                 fieldValuesByName, err := slicesToMap(collection.Search.Fields, r.FieldValues)
@@ -2938,13 +3090,19 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
+                <span class="cov8" title="1">allFieldValuesByName, err := generateFieldValuesSubstitutions(fieldValuesByName, substitutionFile)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
                 <span class="cov8" title="1">suggestions := make([]string, 0, len(collection.Search.ETL.SuggestTemplates))
-                for _, suggestTemplate := range collection.Search.ETL.SuggestTemplates </span><span class="cov8" title="1">{
-                        suggestion, err := t.renderTemplate(suggestTemplate, fieldValuesByName)
-                        if err != nil </span><span class="cov0" title="0">{
-                                return nil, err
-                        }</span>
-                        <span class="cov8" title="1">suggestions = append(suggestions, suggestion)</span>
+                for i := range allFieldValuesByName </span><span class="cov8" title="1">{
+                        for _, suggestTemplate := range collection.Search.ETL.SuggestTemplates </span><span class="cov8" title="1">{
+                                suggestion, err := t.renderTemplate(suggestTemplate, allFieldValuesByName[i])
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return nil, err
+                                }</span>
+                                <span class="cov8" title="1">suggestions = append(suggestions, suggestion)</span>
+                        }
                 }
                 <span class="cov8" title="1">bbox, err := r.transformBbox()
                 if err != nil </span><span class="cov0" title="0">{
@@ -3017,7 +3175,7 @@ func slicesToMap(keys []string, values []any) (map[string]any, error) <span clas
 }
 </pre>
 		
-		<pre class="file" id="file23" style="display: none">package core
+		<pre class="file" id="file24" style="display: none">package core
 
 import (
         "net/http"
@@ -3114,7 +3272,7 @@ func (c *CommonCore) Conformance() http.HandlerFunc <span class="cov8" title="1"
 }
 </pre>
 		
-		<pre class="file" id="file24" style="display: none">package geospatial
+		<pre class="file" id="file25" style="display: none">package geospatial
 
 import (
         "net/http"
@@ -3165,7 +3323,7 @@ func (c *Collections) Collections() http.HandlerFunc <span class="cov8" title="1
 }
 </pre>
 		
-		<pre class="file" id="file25" style="display: none">package ogc
+		<pre class="file" id="file26" style="display: none">package ogc
 
 import (
         "github.com/PDOK/gomagpie/internal/engine"
