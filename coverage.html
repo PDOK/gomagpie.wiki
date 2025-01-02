@@ -109,7 +109,7 @@
 				
 				<option value="file26">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (83.3%)</option>
+				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (84.2%)</option>
 				
 				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
@@ -3442,6 +3442,7 @@ import (
 
         d "github.com/PDOK/gomagpie/internal/search/domain"
         "github.com/jackc/pgx/v5"
+        "github.com/jackc/pgx/v5/pgxpool"
         pggeom "github.com/twpayne/go-geom"
         "github.com/twpayne/go-geom/encoding/geojson"
         pgxgeom "github.com/twpayne/pgx-geom"
@@ -3451,7 +3452,7 @@ import (
 )
 
 type Postgres struct {
-        db  *pgx.Conn
+        db  *pgxpool.Pool
         ctx context.Context
 
         queryTimeout time.Duration
@@ -3460,19 +3461,24 @@ type Postgres struct {
 
 func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string) (*Postgres, error) <span class="cov8" title="1">{
         ctx := context.Background()
-        db, err := pgx.Connect(ctx, dbConn)
+        config, err := pgxpool.ParseConfig(dbConn)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("unable to parse database config: %w", err)
+        }</span>
+
+        // add support for Go &lt;-&gt; PostGIS conversions
+        <span class="cov8" title="1">config.AfterConnect = pgxgeom.Register
+
+        db, err := pgxpool.NewWithConfig(ctx, config)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("unable to connect to database: %w", err)
         }</span>
-        // add support for Go &lt;-&gt; PostGIS conversions
-        <span class="cov8" title="1">if err := pgxgeom.Register(ctx, db); err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
+
         <span class="cov8" title="1">return &amp;Postgres{db, ctx, queryTimeout, searchIndex}, nil</span>
 }
 
 func (p *Postgres) Close() <span class="cov0" title="0">{
-        _ = p.db.Close(p.ctx)
+        p.db.Close()
 }</span>
 
 func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchTerm string, collections d.CollectionsWithParams,
