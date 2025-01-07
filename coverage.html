@@ -93,15 +93,15 @@
 				
 				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (78.0%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (79.5%)</option>
 				
 				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.4%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/extend_values.go (93.2%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (95.8%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (78.8%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (79.2%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -2702,18 +2702,21 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed extracting source records: %w", err)
                 }</span>
-                <span class="cov8" title="1">if len(sourceRecords) == 0 </span><span class="cov8" title="1">{
+                <span class="cov8" title="1">sourceRecordCount := len(sourceRecords)
+                if sourceRecordCount == 0 </span><span class="cov8" title="1">{
                         break</span> // no more batches of records to extract
                 }
-                <span class="cov8" title="1">targetRecords, err := transformer.Transform(sourceRecords, collection, substitutionsFile, synonymsFile)
+                <span class="cov8" title="1">log.Printf("extracted %d source records, starting transform", sourceRecordCount)
+                targetRecords, err := transformer.Transform(sourceRecords, collection, substitutionsFile, synonymsFile)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed to transform raw records to search index records: %w", err)
                 }</span>
-                <span class="cov8" title="1">loaded, err := target.Load(targetRecords, searchIndex)
+                <span class="cov8" title="1">log.Printf("transform completed, %d source records transformed into %d target records", sourceRecordCount, len(targetRecords))
+                loaded, err := target.Load(targetRecords, searchIndex)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed loading records into target: %w", err)
                 }</span>
-                <span class="cov8" title="1">log.Printf("imported %d records into search index", loaded)
+                <span class="cov8" title="1">log.Printf("loaded %d records into target search index: '%s'", loaded, searchIndex)
                 offset += pageSize</span>
         }
 
@@ -2973,6 +2976,7 @@ func (p *Postgres) Init(index string) error <span class="cov8" title="1">{
 
 import (
         "encoding/csv"
+        "errors"
         "fmt"
         "os"
         "strings"
@@ -2980,38 +2984,45 @@ import (
         "github.com/PDOK/gomagpie/internal/engine/util"
 )
 
-func extendFieldValues(fieldValuesByName map[string]string, substitutionsFile, synonymsFile string) ([]map[string]string, error) <span class="cov8" title="1">{
-        substitutions, err := readCsvFile(substitutionsFile)
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
-        <span class="cov8" title="1">synonyms, err := readCsvFile(synonymsFile)
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
+type SubstAndSynonyms struct {
+        substitutions   map[string]string
+        synonyms        map[string]string
+        synonymsInverse map[string]string
+}
 
-        <span class="cov8" title="1">var fieldValuesByNameWithAllValues = make(map[string][]string)
+func NewSubstAndSynonyms(substitutionsFile, synonymsFile string) (*SubstAndSynonyms, error) <span class="cov8" title="1">{
+        substitutions, substErr := readCsvFile(substitutionsFile)
+        synonyms, synErr := readCsvFile(synonymsFile)
+        return &amp;SubstAndSynonyms{
+                substitutions:   substitutions,
+                synonyms:        synonyms,
+                synonymsInverse: util.Inverse(synonyms),
+        }, errors.Join(substErr, synErr)
+}</span>
+
+func (s SubstAndSynonyms) generate(fieldValuesByName map[string]string) []map[string]string <span class="cov8" title="1">{
+        var fieldValuesByNameWithAllValues = make(map[string][]string)
         for key, value := range fieldValuesByName </span><span class="cov8" title="1">{
                 valueLower := strings.ToLower(value)
                 // Get all substitutions
-                substitutedValues := extendValues([]string{valueLower}, substitutions)
+                substitutedValues := extendValues([]string{valueLower}, s.substitutions)
                 // Get all synonyms for these substituted values
                 // -&gt; one way
-                synonymsValuesOneWay := extendValues(substitutedValues, synonyms)
+                synonymsValuesOneWay := extendValues(substitutedValues, s.synonyms)
                 // &lt;- reverse way
-                allValues := extendValues(synonymsValuesOneWay, util.Inverse(synonyms))
+                allValues := extendValues(synonymsValuesOneWay, s.synonymsInverse)
                 // Create map with for each key a slice of []values
                 fieldValuesByNameWithAllValues[key] = allValues
         }</span>
-        <span class="cov8" title="1">return generateAllFieldValuesByName(fieldValuesByNameWithAllValues), err</span>
+        <span class="cov8" title="1">return generateAllCombinations(fieldValuesByNameWithAllValues)</span>
 }
 
 // Transform a map[string][]string into a []map[string]string using the cartesian product, i.e.
 // - both maps have the same keys
 // - values exist for all possible combinations
-func generateAllFieldValuesByName(input map[string][]string) []map[string]string <span class="cov8" title="1">{
-        keys := []string{}
-        values := [][]string{}
+func generateAllCombinations(input map[string][]string) []map[string]string <span class="cov8" title="1">{
+        var keys []string
+        var values [][]string
 
         for key, vals := range input </span><span class="cov8" title="1">{
                 keys = append(keys, key)
@@ -3093,8 +3104,6 @@ func uniqueSlice(s []string) []string <span class="cov8" title="1">{
 }
 
 func readCsvFile(filepath string) (map[string]string, error) <span class="cov8" title="1">{
-        substitutions := make(map[string]string)
-
         file, err := os.Open(filepath)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("failed to open CSV file: %w", err)
@@ -3107,10 +3116,11 @@ func readCsvFile(filepath string) (map[string]string, error) <span class="cov8" 
                 return nil, fmt.Errorf("failed to parse CSV file: %w", err)
         }</span>
 
-        <span class="cov8" title="1">for _, row := range records </span><span class="cov8" title="1">{
-                substitutions[row[0]] = row[1]
+        <span class="cov8" title="1">result := make(map[string]string)
+        for _, row := range records </span><span class="cov8" title="1">{
+                result[row[0]] = row[1]
         }</span>
-        <span class="cov8" title="1">return substitutions, nil</span>
+        <span class="cov8" title="1">return result, nil</span>
 }
 </pre>
 		
@@ -3152,7 +3162,12 @@ type SearchIndexRecord struct {
 type Transformer struct{}
 
 func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection, substitutionsFile string, synonymsFile string) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
-        result := make([]SearchIndexRecord, 0, len(records))
+        substAndSynonyms, err := NewSubstAndSynonyms(substitutionsFile, synonymsFile)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">result := make([]SearchIndexRecord, 0, len(records))
         for _, r := range records </span><span class="cov8" title="1">{
                 fieldValuesByName, err := slicesToStringMap(collection.Search.Fields, r.FieldValues)
                 if err != nil </span><span class="cov0" title="0">{
@@ -3162,11 +3177,8 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov8" title="1">allFieldValuesByName, err := extendFieldValues(fieldValuesByName, substitutionsFile, synonymsFile)
-                if err != nil </span><span class="cov0" title="0">{
-                        return nil, err
-                }</span>
-                <span class="cov8" title="1">suggestions := make([]string, 0, len(collection.Search.ETL.SuggestTemplates))
+                <span class="cov8" title="1">allFieldValuesByName := substAndSynonyms.generate(fieldValuesByName)
+                suggestions := make([]string, 0, len(collection.Search.ETL.SuggestTemplates))
                 for i := range allFieldValuesByName </span><span class="cov8" title="1">{
                         for _, suggestTemplate := range collection.Search.ETL.SuggestTemplates </span><span class="cov8" title="1">{
                                 suggestion, err := t.renderTemplate(suggestTemplate, allFieldValuesByName[i])
