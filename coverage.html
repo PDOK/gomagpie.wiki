@@ -93,7 +93,7 @@
 				
 				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (79.5%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (80.9%)</option>
 				
 				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
@@ -2673,10 +2673,12 @@ func CreateSearchIndex(dbConn string, searchIndex string) error <span class="cov
 }
 
 // ImportFile import source data into target search index using extract-transform-load principle
-func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, substitutionsFile string, synonymsFile string, table config.FeatureTable,
-        pageSize int, dbConn string) error <span class="cov8" title="1">{
+func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, substitutionsFile string,
+        synonymsFile string, table config.FeatureTable, pageSize int, dbConn string) error <span class="cov8" title="1">{
 
-        log.Println("start importing")
+        details := fmt.Sprintf("file %s (feature table '%s', collection '%s') into search index %s", filePath, table.Name, collection.ID, searchIndex)
+        log.Printf("start import of %s", details)
+
         if collection.Search == nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("no search configuration found for feature table: %s", table.Name)
         }</span>
@@ -2698,6 +2700,8 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
         // import records in batches depending on page size
         offset := 0
         for </span><span class="cov8" title="1">{
+                log.Println("---")
+                log.Printf("extracting source records from offset %d", offset)
                 sourceRecords, err := source.Extract(table, collection.Search.Fields, collection.Search.ETL.Filter, pageSize, offset)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed extracting source records: %w", err)
@@ -2720,7 +2724,7 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                 offset += pageSize</span>
         }
 
-        <span class="cov8" title="1">log.Println("done importing")
+        <span class="cov8" title="1">log.Printf("completed import of %s", details)
         return nil</span>
 }
 
