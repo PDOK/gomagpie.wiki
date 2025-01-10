@@ -93,15 +93,15 @@
 				
 				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (80.9%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (79.6%)</option>
 				
 				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.4%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (95.8%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (96.0%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (79.2%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (80.8%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -2646,7 +2646,7 @@ type Extract interface {
 type Transform interface {
 
         // Transform each raw record in one or more search records depending on the given configuration
-        Transform(records []t.RawRecord, collection config.GeoSpatialCollection, substitutionsFile string, synonymsFile string) ([]t.SearchIndexRecord, error)
+        Transform(records []t.RawRecord, collection config.GeoSpatialCollection) ([]t.SearchIndexRecord, error)
 }
 
 // Load - the 'L' in ETL. Datasource agnostic interface to load data into target database.
@@ -2695,10 +2695,13 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
         }</span>
         <span class="cov8" title="1">defer target.Close()
 
-        transformer := newTransformer()
+        transformer, err := newTransformer(substitutionsFile, synonymsFile)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
 
         // import records in batches depending on page size
-        offset := 0
+        <span class="cov8" title="1">offset := 0
         for </span><span class="cov8" title="1">{
                 log.Println("---")
                 log.Printf("extracting source records from offset %d", offset)
@@ -2711,7 +2714,7 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                         break</span> // no more batches of records to extract
                 }
                 <span class="cov8" title="1">log.Printf("extracted %d source records, starting transform", sourceRecordCount)
-                targetRecords, err := transformer.Transform(sourceRecords, collection, substitutionsFile, synonymsFile)
+                targetRecords, err := transformer.Transform(sourceRecords, collection)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed to transform raw records to search index records: %w", err)
                 }</span>
@@ -2744,8 +2747,8 @@ func newTargetToLoad(dbConn string) (Load, error) <span class="cov8" title="1">{
         <span class="cov0" title="0">return nil, fmt.Errorf("unsupported target database connection: %s", dbConn)</span>
 }
 
-func newTransformer() Transform <span class="cov8" title="1">{
-        return t.Transformer{}
+func newTransformer(substitutionsFile string, synonymsFile string) (Transform, error) <span class="cov8" title="1">{
+        return t.NewTransformer(substitutionsFile, synonymsFile)
 }</span>
 </pre>
 		
@@ -3018,7 +3021,8 @@ func (s SubstAndSynonyms) generate(fieldValuesByName map[string]string) []map[st
                 // Create map with for each key a slice of []values
                 fieldValuesByNameWithAllValues[key] = allValues
         }</span>
-        <span class="cov8" title="1">return generateAllCombinations(fieldValuesByNameWithAllValues)</span>
+        <span class="cov8" title="1">combinations := generateAllCombinations(fieldValuesByNameWithAllValues)
+        return combinations</span>
 }
 
 // Transform a map[string][]string into a []map[string]string using the cartesian product, i.e.
@@ -3060,19 +3064,31 @@ func generateCombinations(keys []string, values [][]string) []map[string]string 
 
 func extendValues(input []string, mapping map[string]string) []string <span class="cov8" title="1">{
         var results []string
-        results = append(results, input...)
 
-        for j := range input </span><span class="cov8" title="1">{
+        for len(input) &gt; 0 </span><span class="cov8" title="1">{
+                // Pop the first element from the input slice
+                current := input[0]
+                input = input[1:]
+
+                // Add the current string to the results
+                results = append(results, current)
+
+                // Generate new strings based on the mapping
                 for oldChar, newChar := range mapping </span><span class="cov8" title="1">{
-                        if strings.Contains(input[j], oldChar) </span><span class="cov8" title="1">{
-                                for i := 0; i &lt; strings.Count(input[j], oldChar); i++ </span><span class="cov8" title="1">{
-                                        extendedInput := replaceNth(input[j], oldChar, newChar, i+1)
-                                        subCombinations := extendValues([]string{extendedInput}, mapping)
-                                        results = append(results, subCombinations...)
-                                }</span>
+                        if strings.Contains(current, oldChar) </span><span class="cov8" title="1">{
+                                for i := 0; i &lt; strings.Count(current, oldChar); i++ </span><span class="cov8" title="1">{
+                                        if strings.HasPrefix(newChar, oldChar) </span><span class="cov8" title="1">{
+                                                // skip to prevent endless loop for cases such as
+                                                // oldChar = "foo", newChar = "foos" and input = "foosball", which would otherwise result in "foosssssssssssssssball"
+                                                continue</span>
+                                        }
+                                        <span class="cov8" title="1">extendedInput := replaceNth(current, oldChar, newChar, i+1)
+                                        input = append(input, extendedInput)</span>
+                                }
                         }
                 }
         }
+
         // Possible performance improvement here by avoiding duplicates in the first place
         <span class="cov8" title="1">return uniqueSlice(results)</span>
 }
@@ -3163,15 +3179,17 @@ type SearchIndexRecord struct {
         Bbox              *pggeom.Polygon
 }
 
-type Transformer struct{}
+type Transformer struct {
+        substAndSynonyms *SubstAndSynonyms
+}
 
-func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection, substitutionsFile string, synonymsFile string) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
+func NewTransformer(substitutionsFile string, synonymsFile string) (*Transformer, error) <span class="cov8" title="1">{
         substAndSynonyms, err := NewSubstAndSynonyms(substitutionsFile, synonymsFile)
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
+        return &amp;Transformer{substAndSynonyms}, err
+}</span>
 
-        <span class="cov8" title="1">result := make([]SearchIndexRecord, 0, len(records))
+func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
+        result := make([]SearchIndexRecord, 0, len(records))
         for _, r := range records </span><span class="cov8" title="1">{
                 fieldValuesByName, err := slicesToStringMap(collection.Search.Fields, r.FieldValues)
                 if err != nil </span><span class="cov0" title="0">{
@@ -3181,7 +3199,7 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov8" title="1">allFieldValuesByName := substAndSynonyms.generate(fieldValuesByName)
+                <span class="cov8" title="1">allFieldValuesByName := t.substAndSynonyms.generate(fieldValuesByName)
                 suggestions := make([]string, 0, len(collection.Search.ETL.SuggestTemplates))
                 for i := range allFieldValuesByName </span><span class="cov8" title="1">{
                         for _, suggestTemplate := range collection.Search.ETL.SuggestTemplates </span><span class="cov8" title="1">{
