@@ -2964,7 +2964,7 @@ func (p *Postgres) Init(index string) error <span class="cov8" title="1">{
 
         <span class="cov8" title="1">fullTextSearchColumn := fmt.Sprintf(`
                 alter table %[1]s add column if not exists ts tsvector 
-            generated always as (to_tsvector('dutch', suggest || display_name )) stored;`, index)
+            generated always as (to_tsvector('simple', suggest)) stored;`, index)
         _, err = p.db.Exec(p.ctx, fullTextSearchColumn)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating full-text search column: %w", err)
@@ -3532,7 +3532,7 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
         // language=postgresql
         query := fmt.Sprintf(`
         with query as (
-                select to_tsquery('dutch', $2) query
+                select to_tsquery('simple', $2) query
         )
         select         r.display_name as display_name, 
                         max(r.feature_id) as feature_id,
@@ -3545,7 +3545,7 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
         from (
                 select display_name, feature_id, collection_id, collection_version, geometry_type, bbox,
                                 ts_rank_cd(ts, (select query from query), 1) as rank,
-                                ts_headline('dutch', display_name, (select query from query)) as highlighted_text
+                                ts_headline('simple', display_name, (select query from query)) as highlighted_text
                 from %[1]s
                 where ts @@ (select query from query) and (collection_id, collection_version) in (
                     -- make a virtual table by creating tuples from the provided arrays.
