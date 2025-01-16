@@ -101,7 +101,7 @@
 				
 				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (96.0%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (80.8%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (81.1%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -3150,6 +3150,7 @@ import (
         "bytes"
         "errors"
         "fmt"
+        "slices"
         "strconv"
         "strings"
         "text/template"
@@ -3210,7 +3211,9 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                                 <span class="cov8" title="1">suggestions = append(suggestions, suggestion)</span>
                         }
                 }
-                <span class="cov8" title="1">bbox, err := r.transformBbox()
+                <span class="cov8" title="1">suggestions = slices.Compact(suggestions)
+
+                bbox, err := r.transformBbox()
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
@@ -3545,7 +3548,7 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
         from (
                 select display_name, feature_id, collection_id, collection_version, geometry_type, bbox,
                                 ts_rank_cd(ts, (select query from query), 1) as rank,
-                                ts_headline('simple', display_name, (select query from query)) as highlighted_text
+                                ts_headline('simple', suggest, (select query from query)) as highlighted_text
                 from %[1]s
                 where ts @@ (select query from query) and (collection_id, collection_version) in (
                     -- make a virtual table by creating tuples from the provided arrays.
