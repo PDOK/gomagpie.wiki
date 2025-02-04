@@ -101,7 +101,7 @@
 				
 				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (95.9%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (81.1%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (84.6%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -109,7 +109,7 @@
 				
 				<option value="file26">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (84.6%)</option>
+				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (84.2%)</option>
 				
 				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
@@ -2765,9 +2765,9 @@ import (
 
         "github.com/PDOK/gomagpie/config"
         t "github.com/PDOK/gomagpie/internal/etl/transform"
-        "github.com/go-spatial/geom"
         "github.com/jmoiron/sqlx"
         "github.com/mattn/go-sqlite3"
+        "github.com/twpayne/go-geom"
 )
 
 const (
@@ -2869,12 +2869,12 @@ func mapRowToRawRecord(row []any, fields []string) (t.RawRecord, error) <span cl
         }</span>
         <span class="cov8" title="1">return t.RawRecord{
                 FeatureID: fid,
-                Bbox: &amp;geom.Extent{
+                Bbox: geom.NewBounds(geom.XY).Set(
                         bbox[0].(float64),
                         bbox[1].(float64),
                         bbox[2].(float64),
                         bbox[3].(float64),
-                },
+                ),
                 GeometryType: geomType,
                 FieldValues:  row[nrOfStandardFieldsInQuery : nrOfStandardFieldsInQuery+len(fields)],
         }, nil</span>
@@ -3149,6 +3149,7 @@ import (
         "bytes"
         "errors"
         "fmt"
+        "math"
         "slices"
         "strconv"
         "strings"
@@ -3156,8 +3157,7 @@ import (
 
         "github.com/PDOK/gomagpie/config"
         "github.com/PDOK/gomagpie/internal/engine"
-        "github.com/go-spatial/geom"
-        pggeom "github.com/twpayne/go-geom" // this lib has a large overlap with github.com/go-spatial/geom but we need it to integrate with postgres
+        "github.com/twpayne/go-geom"
 )
 
 const WGS84 = 4326
@@ -3165,7 +3165,7 @@ const WGS84 = 4326
 type RawRecord struct {
         FeatureID    int64
         FieldValues  []any
-        Bbox         *geom.Extent
+        Bbox         *geom.Bounds
         GeometryType string
 }
 
@@ -3176,7 +3176,7 @@ type SearchIndexRecord struct {
         DisplayName       string
         Suggest           string
         GeometryType      string
-        Bbox              *pggeom.Polygon
+        Bbox              *geom.Polygon
 }
 
 type Transformer struct {
@@ -3249,30 +3249,27 @@ func (t Transformer) renderTemplate(templateFromConfig string, fieldValuesByName
         <span class="cov8" title="1">return strings.TrimSpace(b.String()), err</span>
 }
 
-func (r RawRecord) transformBbox() (*pggeom.Polygon, error) <span class="cov8" title="1">{
+func (r RawRecord) transformBbox() (*geom.Polygon, error) <span class="cov8" title="1">{
         if strings.EqualFold(r.GeometryType, "POINT") </span><span class="cov8" title="1">{
-                r.Bbox = r.Bbox.ExpandBy(0.1) // create valid bbox in case original geom is a point by expanding it a bit
+                // create valid bbox in case original geom is a point by expanding it a bit (eventually we'll replace this with something better)
+                minx := r.Bbox.Min(0) - 0.1
+                miny := r.Bbox.Min(1) - 0.1
+                maxx := r.Bbox.Max(0) + 0.1
+                maxy := r.Bbox.Max(1) + 0.1
+                r.Bbox = geom.NewBounds(geom.XY).Set(minx, miny, maxx, maxy)
         }</span>
-        <span class="cov8" title="1">if r.Bbox.Area() &lt;= 0 </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if surfaceArea(r.Bbox) &lt;= 0 </span><span class="cov0" title="0">{
                 return nil, errors.New("bbox area must be greater than zero")
         }</span>
-        // convert bbox to polygon type supported by Postgres db driver
-        <span class="cov8" title="1">polygon, err := pggeom.NewPolygon(pggeom.XY).SetCoords([][]pggeom.Coord{{
-                {r.Bbox.MinX(), r.Bbox.MinY()},
-                {r.Bbox.MaxX(), r.Bbox.MinY()},
-                {r.Bbox.MaxX(), r.Bbox.MaxY()},
-                {r.Bbox.MinX(), r.Bbox.MaxY()},
-                {r.Bbox.MinX(), r.Bbox.MinY()},
-        }})
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
-        <span class="cov8" title="1">polygon = polygon.SetSRID(WGS84)
-        if polygon.Area() &lt;= 0 </span><span class="cov0" title="0">{
-                return nil, errors.New("polygon area must be greater than zero")
-        }</span>
-        <span class="cov8" title="1">return polygon, nil</span>
+        <span class="cov8" title="1">return r.Bbox.Polygon().SetSRID(WGS84), nil</span>
 }
+
+// Copied from https://github.com/PDOK/gokoala/blob/070ec77b2249553959330ff8029bfdf48d7e5d86/internal/ogc/features/url.go#L264
+func surfaceArea(bbox *geom.Bounds) float64 <span class="cov8" title="1">{
+        // Use the same logic as bbox.Area() in https://github.com/go-spatial/geom to calculate surface area.
+        // The bounds.Area() in github.com/twpayne/go-geom behaves differently and is not what we're looking for.
+        return math.Abs((bbox.Max(1) - bbox.Min(1)) * (bbox.Max(0) - bbox.Min(0)))
+}</span>
 
 func slicesToStringMap(keys []string, values []any) (map[string]string, error) <span class="cov8" title="1">{
         if len(keys) != len(values) </span><span class="cov0" title="0">{
@@ -3466,7 +3463,7 @@ import (
         d "github.com/PDOK/gomagpie/internal/search/domain"
         "github.com/jackc/pgx/v5"
         "github.com/jackc/pgx/v5/pgxpool"
-        pggeom "github.com/twpayne/go-geom"
+        "github.com/twpayne/go-geom"
         "github.com/twpayne/go-geom/encoding/geojson"
         pgxgeom "github.com/twpayne/pgx-geom"
 
@@ -3533,7 +3530,7 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchTe
 
 func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title="1">{
         // language=postgresql
-        query := fmt.Sprintf(`
+        return fmt.Sprintf(`
         WITH query_wildcard AS (
                 SELECT to_tsquery('simple', $2) query
         ),
@@ -3598,8 +3595,6 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
             rn.rank DESC,
             rn.display_name ASC
         LIMIT $1`, index, srid) // don't add user input here, use $X params for user input!
-
-        return query
 }</span>
 
 func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureCollection, error) <span class="cov8" title="1">{
@@ -3607,7 +3602,7 @@ func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureColle
         for rows.Next() </span><span class="cov8" title="1">{
                 var displayName, highlightedText, featureID, collectionID, collectionVersion, geomType string
                 var rank float64
-                var bbox pggeom.T
+                var bbox geom.T
 
                 if err := rows.Scan(&amp;displayName, &amp;featureID, &amp;collectionID, &amp;collectionVersion, &amp;geomType,
                         &amp;bbox, &amp;rank, &amp;highlightedText); err != nil </span><span class="cov0" title="0">{
@@ -3619,7 +3614,7 @@ func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureColle
                 }</span>
                 <span class="cov8" title="1">fc.Features = append(fc.Features, &amp;d.Feature{
                         ID:       featureID,
-                        Geometry: *geojsonGeom,
+                        Geometry: geojsonGeom,
                         Properties: map[string]any{
                                 d.PropCollectionID:      collectionID,
                                 d.PropCollectionVersion: collectionVersion,
@@ -3668,9 +3663,9 @@ type FeatureCollection struct {
 // Feature is a GeoJSON Feature with extras such as links
 // Note: fields in this struct are sorted for optimal memory usage (field alignment)
 type Feature struct {
-        Type       featureType      `json:"type"`
-        Properties map[string]any   `json:"properties"`
-        Geometry   geojson.Geometry `json:"geometry"`
+        Type       featureType       `json:"type"`
+        Properties map[string]any    `json:"properties"`
+        Geometry   *geojson.Geometry `json:"geometry"`
         // We expect feature ids to be auto-incrementing integers (which is the default in geopackages)
         // since we use it for cursor-based pagination.
         ID    string `json:"id"`
