@@ -101,7 +101,7 @@
 				
 				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (95.9%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (84.6%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (84.8%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -109,7 +109,7 @@
 				
 				<option value="file26">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (84.2%)</option>
+				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (85.7%)</option>
 				
 				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
@@ -483,6 +483,7 @@ import (
         "sort"
 
         "dario.cat/mergo"
+        "github.com/google/uuid"
         orderedmap "github.com/wk8/go-ordered-map/v2"
 )
 
@@ -567,6 +568,20 @@ type SearchETL struct {
         // (Without the WHERE keyword, only the clause)
         // +Optional
         Filter string `yaml:"filter,omitempty" json:"filter,omitempty"`
+
+        // Optional configuration for generation of external_fid
+        // +optional
+        ExternalFid *ExternalFid `yaml:"externalFid,omitempty" json:"externalFid,omitempty"`
+}
+
+type ExternalFid struct {
+        // Namespace (UUID5) used to generate external_fid, defaults to uuid.NameSpaceURL
+        // +kubebuilder:default="6ba7b811-9dad-11d1-80b4-00c04fd430c8"
+        UUIDNamespace uuid.UUID `yaml:"uuidNamespace,omitempty" json:"uuidNamespace,omitempty" default:"6ba7b811-9dad-11d1-80b4-00c04fd430c8" validate:"required"`
+
+        // Fields used to generate external_fid in the target OGC Features Collection(s).
+        // If feature ID should be used, always specify it as 'fid'!
+        Fields []string `yaml:"fields" json:"fields" validate:"required"`
 }
 
 type RelatedOGCAPIFeaturesCollection struct {
@@ -2933,10 +2948,10 @@ func (p *Postgres) Load(records []t.SearchIndexRecord, index string) (int64, err
         loaded, err := p.db.CopyFrom(
                 p.ctx,
                 pgx.Identifier{index},
-                []string{"feature_id", "collection_id", "collection_version", "display_name", "suggest", "geometry_type", "bbox"},
+                []string{"feature_id", "external_fid", "collection_id", "collection_version", "display_name", "suggest", "geometry_type", "bbox"},
                 pgx.CopyFromSlice(len(records), func(i int) ([]interface{}, error) </span><span class="cov8" title="1">{
                         r := records[i]
-                        return []any{r.FeatureID, r.CollectionID, r.CollectionVersion, r.DisplayName, r.Suggest, r.GeometryType, r.Bbox}, nil
+                        return []any{r.FeatureID, r.ExternalFid, r.CollectionID, r.CollectionVersion, r.DisplayName, r.Suggest, r.GeometryType, r.Bbox}, nil
                 }</span>),
         )
         <span class="cov8" title="1">if err != nil </span><span class="cov0" title="0">{
@@ -2963,12 +2978,13 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
         <span class="cov8" title="1">searchIndexTable := fmt.Sprintf(`
         create table if not exists %[1]s (
                 id                                         serial,
-                feature_id                         text                                         not null ,
-                collection_id                 text                                        not null,
-                collection_version         int                                         not null,
-                display_name                 text                                        not null,
-                suggest                         text                                        not null,
-                geometry_type                 geometry_type                        not null,
+                feature_id                         text                                          not null,
+                external_fid        text                     null,
+                collection_id                 text                                         not null,
+                collection_version         int                                          not null,
+                display_name                 text                                         not null,
+                suggest                         text                                         not null,
+                geometry_type                 geometry_type                         not null,
                 bbox                                 geometry(polygon, %[2]d) null,
                 primary key (id, collection_id, collection_version)
         ) -- partition by list(collection_id);`, index, t.WGS84) // TODO partitioning comes later
@@ -2978,7 +2994,7 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
         }</span>
 
         <span class="cov8" title="1">fullTextSearchColumn := fmt.Sprintf(`
-                alter table %[1]s add column if not exists ts tsvector 
+                alter table %[1]s add column if not exists ts tsvector
             generated always as (to_tsvector('simple', suggest)) stored;`, index)
         _, err = p.db.Exec(p.ctx, fullTextSearchColumn)
         if err != nil </span><span class="cov0" title="0">{
@@ -3181,6 +3197,7 @@ import (
 
         "github.com/PDOK/gomagpie/config"
         "github.com/PDOK/gomagpie/internal/engine"
+        "github.com/google/uuid"
         "github.com/twpayne/go-geom"
 )
 
@@ -3195,6 +3212,7 @@ type RawRecord struct {
 
 type SearchIndexRecord struct {
         FeatureID         string
+        ExternalFid       *string
         CollectionID      string
         CollectionVersion int
         DisplayName       string
@@ -3241,10 +3259,19 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                         return nil, err
                 }</span>
 
+                // add FeatureID to available fields for ExternalFid
+                <span class="cov8" title="1">externalFidFieldValues := fieldValuesByName
+                externalFidFieldValues["fid"] = strconv.FormatInt(r.FeatureID, 10)
+                externalFid, err := generateExternalFid(collection.ID, collection.Search.ETL.ExternalFid, externalFidFieldValues)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+
                 // create target record(s)
                 <span class="cov8" title="1">for _, suggestion := range suggestions </span><span class="cov8" title="1">{
                         resultRecord := SearchIndexRecord{
                                 FeatureID:         strconv.FormatInt(r.FeatureID, 10),
+                                ExternalFid:       externalFid,
                                 CollectionID:      collection.ID,
                                 CollectionVersion: collection.Search.Version,
                                 DisplayName:       displayName,
@@ -3308,6 +3335,22 @@ func slicesToStringMap(keys []string, values []any) (map[string]string, error) <
                 }</span>
         }
         <span class="cov8" title="1">return result, nil</span>
+}
+
+func generateExternalFid(collectionID string, externalFid *config.ExternalFid, fieldValues map[string]string) (*string, error) <span class="cov8" title="1">{
+        if externalFid != nil </span><span class="cov8" title="1">{
+                uuidInput := collectionID
+                for _, field := range externalFid.Fields </span><span class="cov8" title="1">{
+                        if fieldValue, ok := fieldValues[field]; ok </span><span class="cov8" title="1">{
+                                uuidInput += fieldValue
+                        }</span> else<span class="cov0" title="0"> {
+                                return nil, fmt.Errorf("specified ExternalFid field '%s' not present in record", field)
+                        }</span>
+                }
+                <span class="cov8" title="1">externalFid := uuid.NewSHA1(externalFid.UUIDNamespace, []byte(uuidInput)).String()
+                return &amp;externalFid, nil</span>
+        }
+        <span class="cov8" title="1">return nil, nil</span>
 }
 </pre>
 		
@@ -3564,6 +3607,7 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
         SELECT
             rn.display_name,
                 rn.feature_id,
+                rn.external_fid,
                 rn.collection_id,
                 rn.collection_version,
                 rn.geometry_type,
@@ -3578,7 +3622,8 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
                                         r.display_name,
                                         r.collection_id,
                                         r.collection_version,
-                                        r.feature_id
+                                        r.feature_id,
+                                        r.external_fid
                                 ORDER BY -- use same "order by" clause everywhere
                                         r.rank DESC,
                                         r.display_name COLLATE "custom_numeric" ASC
@@ -3587,6 +3632,7 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
                         SELECT
                                 r.display_name,
                                 r.feature_id,
+                                r.external_fid,
                                 r.collection_id,
                                 r.collection_version,
                                 r.geometry_type,
@@ -3627,8 +3673,9 @@ func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureColle
                 var displayName, highlightedText, featureID, collectionID, collectionVersion, geomType string
                 var rank float64
                 var bbox geom.T
+                var externalFid *string
 
-                if err := rows.Scan(&amp;displayName, &amp;featureID, &amp;collectionID, &amp;collectionVersion, &amp;geomType,
+                if err := rows.Scan(&amp;displayName, &amp;featureID, &amp;externalFid, &amp;collectionID, &amp;collectionVersion, &amp;geomType,
                         &amp;bbox, &amp;rank, &amp;highlightedText); err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
@@ -3637,7 +3684,7 @@ func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureColle
                         return nil, err
                 }</span>
                 <span class="cov8" title="1">fc.Features = append(fc.Features, &amp;d.Feature{
-                        ID:       featureID,
+                        ID:       getFeatureID(externalFid, featureID),
                         Geometry: geojsonGeom,
                         Properties: map[string]any{
                                 d.PropCollectionID:      collectionID,
@@ -3651,6 +3698,13 @@ func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureColle
                 fc.NumberReturned = len(fc.Features)</span>
         }
         <span class="cov8" title="1">return &amp;fc, queryCtx.Err()</span>
+}
+
+func getFeatureID(externalFid *string, featureID string) string <span class="cov8" title="1">{
+        if externalFid != nil </span><span class="cov8" title="1">{
+                return *externalFid
+        }</span>
+        <span class="cov8" title="1">return featureID</span>
 }
 </pre>
 		
