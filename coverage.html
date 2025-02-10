@@ -97,7 +97,7 @@
 				
 				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
-				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.4%)</option>
+				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.1%)</option>
 				
 				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (95.9%)</option>
 				
@@ -147,6 +147,7 @@ import (
         "github.com/PDOK/gomagpie/config"
         "github.com/PDOK/gomagpie/internal/search"
         "github.com/iancoleman/strcase"
+        "golang.org/x/text/language"
 
         eng "github.com/PDOK/gomagpie/internal/engine"
         "github.com/PDOK/gomagpie/internal/etl"
@@ -181,6 +182,7 @@ const (
         pageSizeFlag            = "page-size"
         substitutionsFileFlag   = "substitutions-file"
         synonymsFileFlag        = "synonyms-file"
+        languageFlag            = "lang"
 )
 
 var (
@@ -356,11 +358,22 @@ func main() <span class="cov0" title="0">{
                                         Required: false,
                                         Value:    "search_index",
                                 },
+                                &amp;cli.StringFlag{
+                                        Name:     languageFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(languageFlag)},
+                                        Usage:    "What language will predominantly be used in the search index. Specify as a BCP 47 tag, like 'en', 'nl', 'de'",
+                                        Required: false,
+                                        Value:    "nl",
+                                },
                         },
                         Action: func(c *cli.Context) error <span class="cov0" title="0">{
                                 dbConn := flagsToDBConnStr(c)
-                                return etl.CreateSearchIndex(dbConn, c.String(searchIndexFlag))
-                        }</span>,
+                                lang, err := language.Parse(c.String(languageFlag))
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return err
+                                }</span>
+                                <span class="cov0" title="0">return etl.CreateSearchIndex(dbConn, c.String(searchIndexFlag), lang)</span>
+                        },
                 },
                 {
                         Name:     "import-file",
@@ -2630,6 +2643,7 @@ import (
         "github.com/PDOK/gomagpie/internal/etl/extract"
         "github.com/PDOK/gomagpie/internal/etl/load"
         t "github.com/PDOK/gomagpie/internal/etl/transform"
+        "golang.org/x/text/language"
 )
 
 // Extract - the 'E' in ETL. Datasource agnostic interface to extract source data.
@@ -2653,7 +2667,7 @@ type Transform interface {
 type Load interface {
 
         // Init the target database by creating an empty search index
-        Init(index string) error
+        Init(index string, lang language.Tag) error
 
         // Load records into search index
         Load(records []t.SearchIndexRecord, index string) (int64, error)
@@ -2663,13 +2677,13 @@ type Load interface {
 }
 
 // CreateSearchIndex creates empty search index in target database
-func CreateSearchIndex(dbConn string, searchIndex string) error <span class="cov8" title="1">{
+func CreateSearchIndex(dbConn string, searchIndex string, lang language.Tag) error <span class="cov8" title="1">{
         db, err := newTargetToLoad(dbConn)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
         <span class="cov8" title="1">defer db.Close()
-        return db.Init(searchIndex)</span>
+        return db.Init(searchIndex, lang)</span>
 }
 
 // ImportFile import source data into target search index using extract-transform-load principle
@@ -2890,6 +2904,7 @@ import (
         t "github.com/PDOK/gomagpie/internal/etl/transform"
         "github.com/jackc/pgx/v5"
         pgxgeom "github.com/twpayne/pgx-geom"
+        "golang.org/x/text/language"
 )
 
 type Postgres struct {
@@ -2931,7 +2946,7 @@ func (p *Postgres) Load(records []t.SearchIndexRecord, index string) (int64, err
 }
 
 // Init initialize search index
-func (p *Postgres) Init(index string) error <span class="cov8" title="1">{
+func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8" title="1">{
         // since "create type if not exists" isn't supported by Postgres we use a bit
         // of pl/pgsql to avoid creating the geometry_type when it already exists.
         geometryType := `
@@ -2975,6 +2990,15 @@ func (p *Postgres) Init(index string) error <span class="cov8" title="1">{
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating GIN index: %w", err)
         }</span>
+
+        // create custom collation to correctly handle "numbers in strings" when sorting results
+        // see https://www.postgresql.org/docs/12/collation.html#id-1.6.10.4.5.7.5
+        <span class="cov8" title="1">collation := fmt.Sprintf(`create collation if not exists custom_numeric (provider = icu, locale = '%s-u-kn-true');`, lang.String())
+        _, err = p.db.Exec(p.ctx, collation)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating numeric collation: %w", err)
+        }</span>
+
         <span class="cov8" title="1">return err</span>
 }
 </pre>
@@ -3555,9 +3579,9 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
                                         r.collection_id,
                                         r.collection_version,
                                         r.feature_id
-                                ORDER BY
+                                ORDER BY -- use same "order by" clause everywhere
                                         r.rank DESC,
-                                        r.display_name ASC
+                                        r.display_name COLLATE "custom_numeric" ASC
                         ) AS row_number
                 FROM (
                         SELECT
@@ -3584,16 +3608,16 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
                                         -- make a virtual table by creating tuples from the provided arrays.
                                         SELECT * FROM unnest($4::text[], $5::int[])
                                 )
-                        ORDER BY -- keep the same as outer and row_number 'order by' clause
+                        ORDER BY -- use same "order by" clause everywhere
                             rank DESC,
-                            r.display_name ASC
+                            r.display_name COLLATE "custom_numeric" ASC
                         LIMIT 500
                 ) r
         ) rn
         WHERE rn.row_number = 1
-        ORDER BY
+        ORDER BY -- use same "order by" clause everywhere
             rn.rank DESC,
-            rn.display_name ASC
+            rn.display_name COLLATE "custom_numeric" ASC
         LIMIT $1`, index, srid) // don't add user input here, use $X params for user input!
 }</span>
 
