@@ -93,15 +93,15 @@
 				
 				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (79.6%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (80.8%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (81.0%)</option>
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.1%)</option>
 				
 				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (95.9%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (84.8%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (84.4%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -580,7 +580,7 @@ type ExternalFid struct {
         UUIDNamespace uuid.UUID `yaml:"uuidNamespace,omitempty" json:"uuidNamespace,omitempty" default:"6ba7b811-9dad-11d1-80b4-00c04fd430c8" validate:"required"`
 
         // Fields used to generate external_fid in the target OGC Features Collection(s).
-        // If feature ID should be used, always specify it as 'fid'!
+        // Field names should match those in the source datasource.
         Fields []string `yaml:"fields" json:"fields" validate:"required"`
 }
 
@@ -2665,7 +2665,7 @@ import (
 type Extract interface {
 
         // Extract raw records from source database to be transformed and loaded into target search index
-        Extract(table config.FeatureTable, fields []string, where string, limit int, offset int) ([]t.RawRecord, error)
+        Extract(table config.FeatureTable, fields []string, externaFidFields []string, where string, limit int, offset int) ([]t.RawRecord, error)
 
         // Close connection to source database
         Close()
@@ -2734,7 +2734,11 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
         for </span><span class="cov8" title="1">{
                 log.Println("---")
                 log.Printf("extracting source records from offset %d", offset)
-                sourceRecords, err := source.Extract(table, collection.Search.Fields, collection.Search.ETL.Filter, pageSize, offset)
+                externalFidFields := []string{}
+                if collection.Search.ETL.ExternalFid != nil </span><span class="cov8" title="1">{
+                        externalFidFields = collection.Search.ETL.ExternalFid.Fields
+                }</span>
+                <span class="cov8" title="1">sourceRecords, err := source.Extract(table, collection.Search.Fields, externalFidFields, collection.Search.ETL.Filter, pageSize, offset)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed extracting source records: %w", err)
                 }</span>
@@ -2839,7 +2843,7 @@ func (g *GeoPackage) Close() <span class="cov8" title="1">{
         _ = g.db.Close()
 }</span>
 
-func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, where string, limit int, offset int) ([]t.RawRecord, error) <span class="cov8" title="1">{
+func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, externalFidFields []string, where string, limit int, offset int) ([]t.RawRecord, error) <span class="cov8" title="1">{
         if len(fields) == 0 </span><span class="cov0" title="0">{
                 return nil, errors.New("no fields provided to read from GeoPackage")
         }</span>
@@ -2847,19 +2851,23 @@ func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, where s
                 where = "where " + where
         }</span>
 
+        // combine field and externalFidFields
+        <span class="cov8" title="1">extraFields := fields
+        extraFields = append(extraFields, externalFidFields...)
+
         // TODO we might need WGS84 transformation here of bbox
-        <span class="cov8" title="1">query := fmt.Sprintf(`
+        query := fmt.Sprintf(`
                 select %[3]s as fid,
-                    st_minx(castautomagic(%[4]s)) as bbox_minx, 
-                    st_miny(castautomagic(%[4]s)) as bbox_miny, 
-                    st_maxx(castautomagic(%[4]s)) as bbox_maxx, 
+                    st_minx(castautomagic(%[4]s)) as bbox_minx,
+                    st_miny(castautomagic(%[4]s)) as bbox_miny,
+                    st_maxx(castautomagic(%[4]s)) as bbox_maxx,
                     st_maxy(castautomagic(%[4]s)) as bbox_maxy,
                     st_geometrytype(castautomagic(%[4]s)) as geom_type,
-                    %[1]s -- all feature specific fields
-                from %[2]s 
-                %[5]s 
-                limit :limit 
-                offset :offset`, strings.Join(fields, ","), table.Name, table.FID, table.Geom, where)
+                    %[1]s -- all feature specific fields and any fields for external_fid
+                from %[2]s
+                %[5]s
+                limit :limit
+                offset :offset`, strings.Join(extraFields, ","), table.Name, table.FID, table.Geom, where)
 
         rows, err := g.db.NamedQuery(query, map[string]any{"limit": limit, "offset": offset})
         if err != nil </span><span class="cov0" title="0">{
@@ -2873,10 +2881,10 @@ func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, where s
                 if row, err = rows.SliceScan(); err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov8" title="1">if len(row) != len(fields)+nrOfStandardFieldsInQuery </span><span class="cov0" title="0">{
+                <span class="cov8" title="1">if len(row) != len(fields)+len(externalFidFields)+nrOfStandardFieldsInQuery </span><span class="cov0" title="0">{
                         return nil, fmt.Errorf("unexpected row length (%v)", len(row))
                 }</span>
-                <span class="cov8" title="1">record, err := mapRowToRawRecord(row, fields)
+                <span class="cov8" title="1">record, err := mapRowToRawRecord(row, fields, externalFidFields)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
@@ -2885,7 +2893,7 @@ func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, where s
         <span class="cov8" title="1">return result, nil</span>
 }
 
-func mapRowToRawRecord(row []any, fields []string) (t.RawRecord, error) <span class="cov8" title="1">{
+func mapRowToRawRecord(row []any, fields []string, externalFidFields []string) (t.RawRecord, error) <span class="cov8" title="1">{
         bbox := row[1:5]
 
         fid := row[0].(int64)
@@ -2904,8 +2912,9 @@ func mapRowToRawRecord(row []any, fields []string) (t.RawRecord, error) <span cl
                         bbox[2].(float64),
                         bbox[3].(float64),
                 ),
-                GeometryType: geomType,
-                FieldValues:  row[nrOfStandardFieldsInQuery : nrOfStandardFieldsInQuery+len(fields)],
+                GeometryType:      geomType,
+                FieldValues:       row[nrOfStandardFieldsInQuery : nrOfStandardFieldsInQuery+len(fields)],
+                ExternalFidValues: row[nrOfStandardFieldsInQuery+len(fields) : nrOfStandardFieldsInQuery+len(fields)+len(externalFidFields)],
         }, nil</span>
 }
 </pre>
@@ -3204,10 +3213,11 @@ import (
 const WGS84 = 4326
 
 type RawRecord struct {
-        FeatureID    int64
-        FieldValues  []any
-        Bbox         *geom.Bounds
-        GeometryType string
+        FeatureID         int64
+        FieldValues       []any
+        ExternalFidValues []any
+        Bbox              *geom.Bounds
+        GeometryType      string
 }
 
 type SearchIndexRecord struct {
@@ -3259,10 +3269,7 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                         return nil, err
                 }</span>
 
-                // add FeatureID to available fields for ExternalFid
-                <span class="cov8" title="1">externalFidFieldValues := fieldValuesByName
-                externalFidFieldValues["fid"] = strconv.FormatInt(r.FeatureID, 10)
-                externalFid, err := generateExternalFid(collection.ID, collection.Search.ETL.ExternalFid, externalFidFieldValues)
+                <span class="cov8" title="1">externalFid, err := generateExternalFid(collection.ID, collection.Search.ETL.ExternalFid, r.ExternalFidValues)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
@@ -3337,16 +3344,15 @@ func slicesToStringMap(keys []string, values []any) (map[string]string, error) <
         <span class="cov8" title="1">return result, nil</span>
 }
 
-func generateExternalFid(collectionID string, externalFid *config.ExternalFid, fieldValues map[string]string) (*string, error) <span class="cov8" title="1">{
+func generateExternalFid(collectionID string, externalFid *config.ExternalFid, externalFidValues []any) (*string, error) <span class="cov8" title="1">{
         if externalFid != nil </span><span class="cov8" title="1">{
                 uuidInput := collectionID
-                for _, field := range externalFid.Fields </span><span class="cov8" title="1">{
-                        if fieldValue, ok := fieldValues[field]; ok </span><span class="cov8" title="1">{
-                                uuidInput += fieldValue
-                        }</span> else<span class="cov0" title="0"> {
-                                return nil, fmt.Errorf("specified ExternalFid field '%s' not present in record", field)
-                        }</span>
-                }
+                if len(externalFid.Fields) != len(externalFidValues) </span><span class="cov0" title="0">{
+                        return nil, fmt.Errorf("slices must be of the same length, got %d keys and %d values", len(externalFid.Fields), len(externalFidValues))
+                }</span>
+                <span class="cov8" title="1">for _, value := range externalFidValues </span><span class="cov8" title="1">{
+                        uuidInput += fmt.Sprint(value)
+                }</span>
                 <span class="cov8" title="1">externalFid := uuid.NewSHA1(externalFid.UUIDNamespace, []byte(uuidInput)).String()
                 return &amp;externalFid, nil</span>
         }
