@@ -93,33 +93,33 @@
 				
 				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (80.8%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (81.1%)</option>
 				
 				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (81.0%)</option>
 				
-				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (77.1%)</option>
+				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.9%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/subst_and_synonyms.go (95.9%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (84.4%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
-				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
+				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (100.0%)</option>
 				
-				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (100.0%)</option>
+				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file26">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
+				<option value="file26">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (84.6%)</option>
 				
-				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (85.7%)</option>
+				<option value="file27">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
-				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
+				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/search.go (91.7%)</option>
 				
-				<option value="file29">github.com/PDOK/gomagpie/internal/search/domain/search.go (82.4%)</option>
+				<option value="file29">github.com/PDOK/gomagpie/internal/search/error.go (0.0%)</option>
 				
-				<option value="file30">github.com/PDOK/gomagpie/internal/search/error.go (0.0%)</option>
+				<option value="file30">github.com/PDOK/gomagpie/internal/search/json.go (61.3%)</option>
 				
-				<option value="file31">github.com/PDOK/gomagpie/internal/search/json.go (61.3%)</option>
+				<option value="file31">github.com/PDOK/gomagpie/internal/search/main.go (77.6%)</option>
 				
-				<option value="file32">github.com/PDOK/gomagpie/internal/search/main.go (78.3%)</option>
+				<option value="file32">github.com/PDOK/gomagpie/internal/search/query_expansion.go (97.2%)</option>
 				
 				<option value="file33">github.com/PDOK/gomagpie/internal/search/url.go (88.9%)</option>
 				
@@ -180,7 +180,7 @@ const (
         featureTableFidFlag     = "fid"
         featureTableGeomFlag    = "geom"
         pageSizeFlag            = "page-size"
-        substitutionsFileFlag   = "substitutions-file"
+        rewritesFileFlag        = "rewrites-file"
         synonymsFileFlag        = "synonyms-file"
         languageFlag            = "lang"
 )
@@ -314,6 +314,18 @@ func main() <span class="cov0" title="0">{
                                         Usage:   "Name of search index to use",
                                         Value:   "search_index",
                                 },
+                                &amp;cli.PathFlag{
+                                        Name:     rewritesFileFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(rewritesFileFlag)},
+                                        Usage:    "Path to csv file containing rewrites.csv used to generate suggestions",
+                                        Required: true,
+                                },
+                                &amp;cli.PathFlag{
+                                        Name:     synonymsFileFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(synonymsFileFlag)},
+                                        Usage:    "Path to csv file containing synonyms used to generate suggestions",
+                                        Required: true,
+                                },
                         },
                         Action: func(c *cli.Context) error </span><span class="cov0" title="0">{
                                 log.Println(c.Command.Usage)
@@ -335,9 +347,11 @@ func main() <span class="cov0" title="0">{
                                 // Each OGC API building block makes use of said Engine
                                 <span class="cov0" title="0">ogc.SetupBuildingBlocks(engine, dbConn)
                                 // Create search endpoint
-                                search.NewSearch(engine, dbConn, c.String(searchIndexFlag))
-
-                                return engine.Start(address, debugPort, shutdownDelay)</span>
+                                _, err = search.NewSearch(engine, dbConn, c.String(searchIndexFlag), c.Path(rewritesFileFlag), c.Path(synonymsFileFlag))
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return err
+                                }</span>
+                                <span class="cov0" title="0">return engine.Start(address, debugPort, shutdownDelay)</span>
                         },
                 },
                 {
@@ -401,18 +415,6 @@ func main() <span class="cov0" title="0">{
                                         Usage:    "Path to (e.g GeoPackage) file to import",
                                         Required: true,
                                 },
-                                &amp;cli.PathFlag{
-                                        Name:     substitutionsFileFlag,
-                                        EnvVars:  []string{strcase.ToScreamingSnake(substitutionsFileFlag)},
-                                        Usage:    "Path to csv file containing substitutions used to generate suggestions",
-                                        Required: true,
-                                },
-                                &amp;cli.PathFlag{
-                                        Name:     synonymsFileFlag,
-                                        EnvVars:  []string{strcase.ToScreamingSnake(synonymsFileFlag)},
-                                        Usage:    "Path to csv file containing synonyms used to generate suggestions",
-                                        Required: true,
-                                },
                                 &amp;cli.StringFlag{
                                         Name:     featureTableFidFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(featureTableFidFlag)},
@@ -457,7 +459,7 @@ func main() <span class="cov0" title="0">{
                                 if collection == nil </span><span class="cov0" title="0">{
                                         return fmt.Errorf("no configured collection found with id: %s", collectionID)
                                 }</span>
-                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), c.Path(substitutionsFileFlag), c.Path(synonymsFileFlag), featureTable,
+                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), featureTable,
                                         c.Int(pageSizeFlag), dbConn)</span>
                         },
                 },
@@ -2629,8 +2631,8 @@ func Keys[M ~map[K]V, K comparable, V any](input M) []K <span class="cov0" title
 }
 
 // Inverse switches the values to keys and the keys to values.
-func Inverse(input map[string]string) map[string]string <span class="cov8" title="1">{
-        output := make(map[string]string)
+func Inverse[K, V comparable](input map[K]V) map[V]K <span class="cov8" title="1">{
+        output := make(map[V]K)
         for k, v := range input </span><span class="cov8" title="1">{
                 output[v] = k
         }</span>
@@ -2687,6 +2689,9 @@ type Load interface {
         // Load records into search index
         Load(records []t.SearchIndexRecord, index string) (int64, error)
 
+        // Optimize once ETL is completed (optionally)
+        Optimize() error
+
         // Close connection to target database
         Close()
 }
@@ -2702,8 +2707,10 @@ func CreateSearchIndex(dbConn string, searchIndex string, lang language.Tag) err
 }
 
 // ImportFile import source data into target search index using extract-transform-load principle
-func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, substitutionsFile string,
-        synonymsFile string, table config.FeatureTable, pageSize int, dbConn string) error <span class="cov8" title="1">{
+//
+//nolint:funlen
+func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string,
+        table config.FeatureTable, pageSize int, dbConn string) error <span class="cov8" title="1">{
 
         details := fmt.Sprintf("file %s (feature table '%s', collection '%s') into search index %s", filePath, table.Name, collection.ID, searchIndex)
         log.Printf("start import of %s", details)
@@ -2724,13 +2731,10 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
         }</span>
         <span class="cov8" title="1">defer target.Close()
 
-        transformer, err := newTransformer(substitutionsFile, synonymsFile)
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
+        transformer := t.NewTransformer()
 
         // import records in batches depending on page size
-        <span class="cov8" title="1">offset := 0
+        offset := 0
         for </span><span class="cov8" title="1">{
                 log.Println("---")
                 log.Printf("extracting source records from offset %d", offset)
@@ -2759,8 +2763,13 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                 <span class="cov8" title="1">log.Printf("loaded %d records into target search index: '%s'", loaded, searchIndex)
                 offset += pageSize</span>
         }
-
         <span class="cov8" title="1">log.Printf("completed import of %s", details)
+
+        log.Println("start optimizing")
+        if err = target.Optimize(); err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("failed optimizing: %w", err)
+        }</span>
+        <span class="cov8" title="1">log.Println("completed optimizing")
         return nil</span>
 }
 
@@ -2779,10 +2788,6 @@ func newTargetToLoad(dbConn string) (Load, error) <span class="cov8" title="1">{
         // add new targets here (elasticsearch, solr, etc)
         <span class="cov0" title="0">return nil, fmt.Errorf("unsupported target database connection: %s", dbConn)</span>
 }
-
-func newTransformer(substitutionsFile string, synonymsFile string) (Transform, error) <span class="cov8" title="1">{
-        return t.NewTransformer(substitutionsFile, synonymsFile)
-}</span>
 </pre>
 		
 		<pre class="file" id="file20" style="display: none">package extract
@@ -2969,10 +2974,18 @@ func (p *Postgres) Load(records []t.SearchIndexRecord, index string) (int64, err
         <span class="cov8" title="1">return loaded, nil</span>
 }
 
-// Init initialize search index
+func (p *Postgres) Optimize() error <span class="cov8" title="1">{
+        _, err := p.db.Exec(p.ctx, `vacuum analyze;`)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error performing vacuum analyze: %w", err)
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+// Init initialize search index. Should be idempotent!
 func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8" title="1">{
         // since "create type if not exists" isn't supported by Postgres we use a bit
-        // of pl/pgsql to avoid creating the geometry_type when it already exists.
+        // of pl/pgsql to make it idempotent
         geometryType := `
                 do $$ begin
                     create type geometry_type as enum ('POINT', 'MULTIPOINT', 'LINESTRING', 'MULTILINESTRING', 'POLYGON', 'MULTIPOLYGON');
@@ -2982,6 +2995,23 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
         _, err := p.db.Exec(p.ctx, geometryType)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating geometry type: %w", err)
+        }</span>
+
+        // since "create text search configuration if not exists" isn't supported by Postgres we use a bit
+        // of pl/pgsql to make it idempotent.
+        // Our custom dictionary incorporates the 'unaccent' extension.
+        <span class="cov8" title="1">textSearchConfig := `
+                do $$ begin
+                    create text search configuration custom_dict (copy = simple);
+                        alter text search configuration custom_dict
+                          alter mapping for hword, hword_part, word
+                          with unaccent, simple;
+                exception
+                    when unique_violation then null;
+                end $$;`
+        _, err = p.db.Exec(p.ctx, textSearchConfig)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating text search configuration: %w", err)
         }</span>
 
         <span class="cov8" title="1">searchIndexTable := fmt.Sprintf(`
@@ -2995,6 +3025,7 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
                 suggest                         text                                         not null,
                 geometry_type                 geometry_type                         not null,
                 bbox                                 geometry(polygon, %[2]d) null,
+            ts                  tsvector                 generated always as (to_tsvector('custom_dict', suggest)) stored,
                 primary key (id, collection_id, collection_version)
         ) -- partition by list(collection_id);`, index, t.WGS84) // TODO partitioning comes later
         _, err = p.db.Exec(p.ctx, searchIndexTable)
@@ -3002,15 +3033,7 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
                 return fmt.Errorf("error creating search index table: %w", err)
         }</span>
 
-        <span class="cov8" title="1">fullTextSearchColumn := fmt.Sprintf(`
-                alter table %[1]s add column if not exists ts tsvector
-            generated always as (to_tsvector('simple', suggest)) stored;`, index)
-        _, err = p.db.Exec(p.ctx, fullTextSearchColumn)
-        if err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("error creating full-text search column: %w", err)
-        }</span>
-
-        <span class="cov8" title="1">ginIndex := fmt.Sprintf(`create index if not exists ts_idx on  %[1]s using gin(ts);`, index)
+        <span class="cov8" title="1">ginIndex := fmt.Sprintf(`create index if not exists ts_idx on %[1]s using gin(ts);`, index)
         _, err = p.db.Exec(p.ctx, ginIndex)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating GIN index: %w", err)
@@ -3029,170 +3052,6 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
 </pre>
 		
 		<pre class="file" id="file22" style="display: none">package transform
-
-import (
-        "encoding/csv"
-        "errors"
-        "fmt"
-        "os"
-        "strings"
-
-        "github.com/PDOK/gomagpie/internal/engine/util"
-)
-
-type SubstAndSynonyms struct {
-        substitutions   map[string]string
-        synonyms        map[string]string
-        synonymsInverse map[string]string
-}
-
-func NewSubstAndSynonyms(substitutionsFile, synonymsFile string) (*SubstAndSynonyms, error) <span class="cov8" title="1">{
-        substitutions, substErr := readCsvFile(substitutionsFile)
-        synonyms, synErr := readCsvFile(synonymsFile)
-        return &amp;SubstAndSynonyms{
-                substitutions:   substitutions,
-                synonyms:        synonyms,
-                synonymsInverse: util.Inverse(synonyms),
-        }, errors.Join(substErr, synErr)
-}</span>
-
-func (s SubstAndSynonyms) generate(fieldValuesByName map[string]string) []map[string]string <span class="cov8" title="1">{
-        var fieldValuesByNameWithAllValues = make(map[string][]string)
-        for key, value := range fieldValuesByName </span><span class="cov8" title="1">{
-                // Get all substitutions
-                substitutedValues := extendValues([]string{value}, s.substitutions)
-                // Get all synonyms for these substituted values
-                // -&gt; one way
-                synonymsValuesOneWay := extendValues(substitutedValues, s.synonyms)
-                // &lt;- reverse way
-                allValues := extendValues(synonymsValuesOneWay, s.synonymsInverse)
-                // Create map with for each key a slice of []values
-                fieldValuesByNameWithAllValues[key] = allValues
-        }</span>
-        <span class="cov8" title="1">combinations := generateAllCombinations(fieldValuesByNameWithAllValues)
-        return combinations</span>
-}
-
-// Transform a map[string][]string into a []map[string]string using the cartesian product, i.e.
-// - both maps have the same keys
-// - values exist for all possible combinations
-func generateAllCombinations(input map[string][]string) []map[string]string <span class="cov8" title="1">{
-        var keys []string
-        var values [][]string
-
-        for key, vals := range input </span><span class="cov8" title="1">{
-                keys = append(keys, key)
-                values = append(values, vals)
-        }</span>
-
-        <span class="cov8" title="1">return generateCombinations(keys, values)</span>
-}
-
-func generateCombinations(keys []string, values [][]string) []map[string]string <span class="cov8" title="1">{
-        if len(keys) == 0 || len(values) == 0 </span><span class="cov0" title="0">{
-                return nil
-        }</span>
-        <span class="cov8" title="1">result := []map[string]string{{}} // contains empty map so the first iteration works
-        for keyDepth := 0; keyDepth &lt; len(keys); keyDepth++ </span><span class="cov8" title="1">{
-                var newResult []map[string]string
-                for _, entry := range result </span><span class="cov8" title="1">{
-                        for _, val := range values[keyDepth] </span><span class="cov8" title="1">{
-                                newEntry := make(map[string]string)
-                                for k, v := range entry </span><span class="cov8" title="1">{
-                                        newEntry[k] = v
-                                }</span>
-                                <span class="cov8" title="1">newEntry[keys[keyDepth]] = val
-                                newResult = append(newResult, newEntry)</span>
-                        }
-                }
-                <span class="cov8" title="1">result = newResult</span>
-        }
-        <span class="cov8" title="1">return result</span>
-}
-
-func extendValues(input []string, mapping map[string]string) []string <span class="cov8" title="1">{
-        var results []string
-
-        for len(input) &gt; 0 </span><span class="cov8" title="1">{
-                // Pop the first element from the input slice
-                current := input[0]
-                input = input[1:]
-
-                // Add the current string to the results
-                results = append(results, current)
-
-                // Generate new strings based on the mapping
-                for oldChar, newChar := range mapping </span><span class="cov8" title="1">{
-                        if strings.Contains(current, oldChar) </span><span class="cov8" title="1">{
-                                for i := 0; i &lt; strings.Count(current, oldChar); i++ </span><span class="cov8" title="1">{
-                                        if strings.HasPrefix(newChar, oldChar) </span><span class="cov8" title="1">{
-                                                // skip to prevent endless loop for cases such as
-                                                // oldChar = "foo", newChar = "foos" and input = "foosball", which would otherwise result in "foosssssssssssssssball"
-                                                continue</span>
-                                        }
-                                        <span class="cov8" title="1">extendedInput := replaceNth(current, oldChar, newChar, i+1)
-                                        input = append(input, extendedInput)</span>
-                                }
-                        }
-                }
-        }
-
-        // Possible performance improvement here by avoiding duplicates in the first place
-        <span class="cov8" title="1">return uniqueSlice(results)</span>
-}
-
-func replaceNth(input, oldChar, newChar string, nthIndex int) string <span class="cov8" title="1">{
-        count := 0
-        result := strings.Builder{}
-
-        for i := 0; i &lt; len(input); i++ </span><span class="cov8" title="1">{
-                if strings.HasPrefix(input[i:], oldChar) </span><span class="cov8" title="1">{
-                        count++
-                        if count == nthIndex </span><span class="cov8" title="1">{
-                                result.WriteString(newChar)
-                                i += len(oldChar) - 1
-                                continue</span>
-                        }
-                }
-                <span class="cov8" title="1">result.WriteByte(input[i])</span> // no need to catch error since "the returned error is always nil"
-        }
-        <span class="cov8" title="1">return result.String()</span>
-}
-
-func uniqueSlice(s []string) []string <span class="cov8" title="1">{
-        var results []string
-        seen := make(map[string]bool)
-        for _, entry := range s </span><span class="cov8" title="1">{
-                if !seen[entry] </span><span class="cov8" title="1">{
-                        seen[entry] = true
-                        results = append(results, entry)
-                }</span>
-        }
-        <span class="cov8" title="1">return results</span>
-}
-
-func readCsvFile(filepath string) (map[string]string, error) <span class="cov8" title="1">{
-        file, err := os.Open(filepath)
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, fmt.Errorf("failed to open CSV file: %w", err)
-        }</span>
-        <span class="cov8" title="1">defer file.Close()
-
-        reader := csv.NewReader(file)
-        records, err := reader.ReadAll()
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, fmt.Errorf("failed to parse CSV file: %w", err)
-        }</span>
-
-        <span class="cov8" title="1">result := make(map[string]string)
-        for _, row := range records </span><span class="cov8" title="1">{
-                result[row[0]] = row[1]
-        }</span>
-        <span class="cov8" title="1">return result, nil</span>
-}
-</pre>
-		
-		<pre class="file" id="file23" style="display: none">package transform
 
 import (
         "bytes"
@@ -3231,13 +3090,10 @@ type SearchIndexRecord struct {
         Bbox              *geom.Polygon
 }
 
-type Transformer struct {
-        substAndSynonyms *SubstAndSynonyms
-}
+type Transformer struct{}
 
-func NewTransformer(substitutionsFile string, synonymsFile string) (*Transformer, error) <span class="cov8" title="1">{
-        substAndSynonyms, err := NewSubstAndSynonyms(substitutionsFile, synonymsFile)
-        return &amp;Transformer{substAndSynonyms}, err
+func NewTransformer() *Transformer <span class="cov8" title="1">{
+        return &amp;Transformer{}
 }</span>
 
 func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
@@ -3251,16 +3107,13 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov8" title="1">allFieldValuesByName := t.substAndSynonyms.generate(fieldValuesByName)
-                suggestions := make([]string, 0, len(collection.Search.ETL.SuggestTemplates))
-                for i := range allFieldValuesByName </span><span class="cov8" title="1">{
-                        for _, suggestTemplate := range collection.Search.ETL.SuggestTemplates </span><span class="cov8" title="1">{
-                                suggestion, err := t.renderTemplate(suggestTemplate, allFieldValuesByName[i])
-                                if err != nil </span><span class="cov0" title="0">{
-                                        return nil, err
-                                }</span>
-                                <span class="cov8" title="1">suggestions = append(suggestions, suggestion)</span>
-                        }
+                <span class="cov8" title="1">suggestions := make([]string, 0, len(collection.Search.ETL.SuggestTemplates))
+                for _, suggestTemplate := range collection.Search.ETL.SuggestTemplates </span><span class="cov8" title="1">{
+                        suggestion, err := t.renderTemplate(suggestTemplate, fieldValuesByName)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return nil, err
+                        }</span>
+                        <span class="cov8" title="1">suggestions = append(suggestions, suggestion)</span>
                 }
                 <span class="cov8" title="1">suggestions = slices.Compact(suggestions)
 
@@ -3360,7 +3213,7 @@ func generateExternalFid(collectionID string, externalFid *config.ExternalFid, e
 }
 </pre>
 		
-		<pre class="file" id="file24" style="display: none">package core
+		<pre class="file" id="file23" style="display: none">package core
 
 import (
         "net/http"
@@ -3457,7 +3310,7 @@ func (c *CommonCore) Conformance() http.HandlerFunc <span class="cov8" title="1"
 }
 </pre>
 		
-		<pre class="file" id="file25" style="display: none">package geospatial
+		<pre class="file" id="file24" style="display: none">package geospatial
 
 import (
         "net/http"
@@ -3508,7 +3361,7 @@ func (c *Collections) Collections() http.HandlerFunc <span class="cov8" title="1
 }
 </pre>
 		
-		<pre class="file" id="file26" style="display: none">package ogc
+		<pre class="file" id="file25" style="display: none">package ogc
 
 import (
         "github.com/PDOK/gomagpie/internal/engine"
@@ -3527,7 +3380,7 @@ func SetupBuildingBlocks(engine *engine.Engine, _ string) <span class="cov8" tit
 }
 </pre>
 		
-		<pre class="file" id="file27" style="display: none">package postgres
+		<pre class="file" id="file26" style="display: none">package postgres
 
 import (
         "context"
@@ -3540,7 +3393,6 @@ import (
         "github.com/twpayne/go-geom/encoding/geojson"
         pgxgeom "github.com/twpayne/pgx-geom"
 
-        "strings"
         "time"
 )
 
@@ -3574,26 +3426,21 @@ func (p *Postgres) Close() <span class="cov0" title="0">{
         p.db.Close()
 }</span>
 
-func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchTerm string, collections d.CollectionsWithParams,
-        srid d.SRID, limit int) (*d.FeatureCollection, error) <span class="cov8" title="1">{
+func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQuery d.SearchQuery,
+        collections d.CollectionsWithParams, srid d.SRID, limit int) (*d.FeatureCollection, error) <span class="cov8" title="1">{
 
         queryCtx, cancel := context.WithTimeout(ctx, p.queryTimeout)
         defer cancel()
 
-        // Split terms by spaces and append :* to each term
-        termsWildcard := strings.Fields(searchTerm)
-        for i, term := range termsWildcard </span><span class="cov8" title="1">{
-                termsWildcard[i] = term + ":*"
-        }</span>
-        <span class="cov8" title="1">termsWildcardConcat := strings.Join(termsWildcard, " &amp; ")
-        termExactConcat := strings.Join(strings.Fields(searchTerm), " | ")
-        query := makeSearchQuery(p.searchIndex, srid)
+        sql := makeSQL(p.searchIndex, srid)
+        wildcardQuery := searchQuery.ToWildcardQuery()
+        exactMatchQuery := searchQuery.ToExactMatchQuery()
+        names, versions, relevance := collections.NamesAndVersionsAndRelevance()
 
         // Execute search query
-        names, versions, relevance := collections.NamesAndVersionsAndRelevance()
-        rows, err := p.db.Query(queryCtx, query, limit, termsWildcardConcat, termExactConcat, names, versions, relevance)
+        rows, err := p.db.Query(queryCtx, sql, limit, wildcardQuery, exactMatchQuery, names, versions, relevance)
         if err != nil </span><span class="cov0" title="0">{
-                return nil, fmt.Errorf("query '%s' failed: %w", query, err)
+                return nil, fmt.Errorf("query '%s' failed: %w", sql, err)
         }</span>
         <span class="cov8" title="1">defer rows.Close()
 
@@ -3601,14 +3448,14 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchTe
         return mapRowsToFeatures(queryCtx, rows)</span>
 }
 
-func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title="1">{
+func makeSQL(index string, srid d.SRID) string <span class="cov8" title="1">{
         // language=postgresql
         return fmt.Sprintf(`
         WITH query_wildcard AS (
-                SELECT to_tsquery('simple', $2) query
+                SELECT to_tsquery('custom_dict', $2) query
         ),
         query_exact AS (
-                SELECT to_tsquery('simple', $3) query
+                SELECT to_tsquery('custom_dict', $3) query
         )
         SELECT
             rn.display_name,
@@ -3648,7 +3495,7 @@ func makeSearchQuery(index string, srid d.SRID) string <span class="cov8" title=
                                 ELSE
                                     (ts_rank(r.ts, (SELECT query FROM query_exact), 1) + ts_rank(r.ts, (SELECT query FROM query_wildcard), 1)) * rel.relevance
                                 END AS rank,
-                                ts_headline('simple', r.suggest, (SELECT query FROM query_wildcard)) AS highlighted_text
+                                ts_headline('custom_dict', r.suggest, (SELECT query FROM query_wildcard)) AS highlighted_text
                         FROM
                                 %[1]s r
                         LEFT JOIN
@@ -3685,7 +3532,7 @@ func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureColle
                         &amp;bbox, &amp;rank, &amp;highlightedText); err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov8" title="1">geojsonGeom, err := geojson.Encode(bbox)
+                <span class="cov8" title="1">geojsonGeom, err := geojson.Encode(bbox, geojson.EncodeGeometryWithMaxDecimalDigits(10))
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
@@ -3714,7 +3561,7 @@ func getFeatureID(externalFid *string, featureID string) string <span class="cov
 }
 </pre>
 		
-		<pre class="file" id="file28" style="display: none">package domain
+		<pre class="file" id="file27" style="display: none">package domain
 
 import (
         "github.com/twpayne/go-geom/encoding/geojson"
@@ -3769,9 +3616,14 @@ type Link struct {
 }
 </pre>
 		
-		<pre class="file" id="file29" style="display: none">package domain
+		<pre class="file" id="file28" style="display: none">package domain
 
-import "strconv"
+import (
+        "regexp"
+        "sort"
+        "strconv"
+        "strings"
+)
 
 const (
         VersionParam     = "version"
@@ -3789,6 +3641,54 @@ const (
         PropScore             = "score"
         PropHref              = "href"
 )
+
+var (
+        // match &amp; (AND), | (OR), ! (NOT), and &lt;-&gt; (FOLLOWED BY).
+        searchOperatorsRegex = regexp.MustCompile(`&amp;|\||!|&lt;-&gt;`)
+)
+
+type SearchQuery struct {
+        terms []string
+}
+
+func NewSearchQuery(terms []string) SearchQuery <span class="cov8" title="1">{
+        sort.Strings(terms)
+        return SearchQuery{terms: terms}
+}</span>
+
+func (q *SearchQuery) ToWildcardQuery() string <span class="cov8" title="1">{
+        return q.toString(true)
+}</span>
+
+func (q *SearchQuery) ToExactMatchQuery() string <span class="cov8" title="1">{
+        return q.toString(false)
+}</span>
+
+func (q *SearchQuery) toString(wildcard bool) string <span class="cov8" title="1">{
+        sb := &amp;strings.Builder{}
+        for i, term := range q.terms </span><span class="cov8" title="1">{
+                // remove user provided search operators
+                term = searchOperatorsRegex.ReplaceAllString(term, "")
+
+                // assemble query
+                sb.WriteByte('(')
+                parts := strings.Fields(term)
+                for j, part := range parts </span><span class="cov8" title="1">{
+                        sb.WriteString(part)
+                        if wildcard </span><span class="cov8" title="1">{
+                                sb.WriteString(":*")
+                        }</span>
+                        <span class="cov8" title="1">if j != len(parts)-1 </span><span class="cov8" title="1">{
+                                sb.WriteString(" &amp; ")
+                        }</span>
+                }
+                <span class="cov8" title="1">sb.WriteByte(')')
+                if i != len(q.terms)-1 </span><span class="cov8" title="1">{
+                        sb.WriteString(" | ")
+                }</span>
+        }
+        <span class="cov8" title="1">return sb.String()</span>
+}
 
 // CollectionsWithParams collection name with associated CollectionParams
 // These are provided though a URL query string as "deep object" params, e.g. paramName[prop1]=value1&amp;paramName[prop2]=value2&amp;....
@@ -3827,7 +3727,7 @@ func (cp CollectionsWithParams) NamesAndVersionsAndRelevance() (names []string, 
 }
 </pre>
 		
-		<pre class="file" id="file30" style="display: none">package search
+		<pre class="file" id="file29" style="display: none">package search
 
 import (
         "context"
@@ -3850,7 +3750,7 @@ func handleQueryError(w http.ResponseWriter, err error) <span class="cov0" title
 }
 </pre>
 		
-		<pre class="file" id="file31" style="display: none">package search
+		<pre class="file" id="file30" style="display: none">package search
 
 import (
         "bytes"
@@ -3971,7 +3871,7 @@ func handleJSONEncodingFailure(err error, w http.ResponseWriter) <span class="co
 }</span>
 </pre>
 		
-		<pre class="file" id="file32" style="display: none">package search
+		<pre class="file" id="file31" style="display: none">package search
 
 import (
         "fmt"
@@ -3993,21 +3893,26 @@ const (
 )
 
 type Search struct {
-        engine     *engine.Engine
-        datasource ds.Datasource
-
-        json *jsonFeatures
+        engine         *engine.Engine
+        datasource     ds.Datasource
+        queryExpansion *QueryExpansion
+        json           *jsonFeatures
 }
 
-func NewSearch(e *engine.Engine, dbConn string, searchIndex string) *Search <span class="cov8" title="1">{
-        s := &amp;Search{
-                engine:     e,
-                datasource: newDatasource(e, dbConn, searchIndex),
-                json:       newJSONFeatures(e),
+func NewSearch(e *engine.Engine, dbConn string, searchIndex string, rewritesFile string, synonymsFile string) (*Search, error) <span class="cov8" title="1">{
+        queryExpansion, err := NewQueryExpansion(rewritesFile, synonymsFile)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">s := &amp;Search{
+                engine:         e,
+                datasource:     newDatasource(e, dbConn, searchIndex),
+                json:           newJSONFeatures(e),
+                queryExpansion: queryExpansion,
         }
         e.Router.Get("/search", s.Search())
-        return s
-}</span>
+        return s, nil</span>
+}
 
 // Search autosuggest locations based on user input
 func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
@@ -4016,12 +3921,14 @@ func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
                         engine.RenderProblem(engine.ProblemBadRequest, w, err.Error())
                         return
                 }</span>
-                <span class="cov8" title="1">collections, searchTerm, outputSRID, limit, err := parseQueryParams(r.URL.Query())
+                <span class="cov8" title="1">collections, searchTerms, outputSRID, limit, err := parseQueryParams(r.URL.Query())
                 if err != nil </span><span class="cov8" title="1">{
                         engine.RenderProblem(engine.ProblemBadRequest, w, err.Error())
                         return
                 }</span>
-                <span class="cov8" title="1">fc, err := s.datasource.SearchFeaturesAcrossCollections(r.Context(), searchTerm, collections, outputSRID, limit)
+
+                <span class="cov8" title="1">fc, err := s.datasource.SearchFeaturesAcrossCollections(r.Context(),
+                        s.queryExpansion.Expand(searchTerms), collections, outputSRID, limit)
                 if err != nil </span><span class="cov0" title="0">{
                         handleQueryError(w, err)
                         return
@@ -4089,6 +3996,193 @@ func newDatasource(e *engine.Engine, dbConn string, searchIndex string) ds.Datas
 }
 </pre>
 		
+		<pre class="file" id="file32" style="display: none">package search
+
+import (
+        "encoding/csv"
+        "errors"
+        "fmt"
+        "os"
+        "slices"
+        "sort"
+        "strings"
+
+        "github.com/PDOK/gomagpie/internal/search/domain"
+)
+
+// QueryExpansion query expansion involves evaluating a user's input (what words were typed into the search query area)
+// and expanding the search query to match additional results, see https://en.wikipedia.org/wiki/Query_expansion
+type QueryExpansion struct {
+        rewrites map[string][]string
+        synonyms map[string][]string
+}
+
+func NewQueryExpansion(rewritesFile, synonymsFile string) (*QueryExpansion, error) <span class="cov8" title="1">{
+        rewrites, rewErr := readCsvFile(rewritesFile, false)
+        synonyms, synErr := readCsvFile(synonymsFile, true)
+
+        return &amp;QueryExpansion{
+                rewrites: rewrites,
+                synonyms: synonyms,
+        }, errors.Join(rewErr, synErr)
+}</span>
+
+// Expand Perform query expansion, see https://en.wikipedia.org/wiki/Query_expansion
+func (s QueryExpansion) Expand(searchTerms string) domain.SearchQuery <span class="cov8" title="1">{
+        result := rewrite(strings.ToLower(searchTerms), s.rewrites)
+        results := expandSynonyms(result, s.synonyms)
+        return domain.NewSearchQuery(results)
+}</span>
+
+func rewrite(input string, mapping map[string][]string) string <span class="cov8" title="1">{
+        for original, alternatives := range mapping </span><span class="cov8" title="1">{
+                for _, alternative := range alternatives </span><span class="cov8" title="1">{
+                        input = strings.ReplaceAll(input, alternative, original)
+                }</span>
+        }
+        <span class="cov8" title="1">return input</span>
+}
+
+// position is a substring match in the given search term
+type position struct {
+        start       int
+        length      int
+        alternative string
+}
+
+func (p position) end() int <span class="cov8" title="1">{
+        return p.start + p.length
+}</span>
+
+func (p position) replace(input string) string <span class="cov8" title="1">{
+        return input[:p.start] + p.alternative + input[p.end():]
+}</span>
+
+func expandSynonyms(input string, mapping map[string][]string) []string <span class="cov8" title="1">{
+        results := []string{input}
+
+        for i := 0; i &lt; len(results); i++ </span><span class="cov8" title="1">{
+                existing := results[i]
+                positions := mapPositions(existing, mapping)
+
+                // sort by longest length, when equal by smallest start position
+                sort.Slice(positions, func(i, j int) bool </span><span class="cov8" title="1">{
+                        if positions[i].length != positions[j].length </span><span class="cov8" title="1">{
+                                return positions[i].length &gt; positions[j].length
+                        }</span>
+                        <span class="cov8" title="1">return positions[i].start &lt; positions[j].start</span>
+                })
+
+                <span class="cov8" title="1">for _, newVariant := range generateNewVariants(existing, positions) </span><span class="cov8" title="1">{
+                        if !slices.Contains(results, newVariant) </span><span class="cov8" title="1">{
+                                results = append(results, newVariant)
+                        }</span>
+                }
+        }
+        <span class="cov8" title="1">return results</span>
+}
+
+func mapPositions(input string, mapping map[string][]string) []position <span class="cov8" title="1">{
+        var results []position
+
+        for original, alternatives := range mapping </span><span class="cov8" title="1">{
+                for i := 0; i &lt; len(input); </span><span class="cov8" title="1">{
+                        originalPos := strings.Index(input[i:], original)
+                        if originalPos == -1 </span><span class="cov8" title="1">{
+                                break</span>
+                        }
+
+                        <span class="cov8" title="1">actualPos := i + originalPos
+                        for _, alternative := range alternatives </span><span class="cov8" title="1">{
+                                results = append(results, position{
+                                        start:       actualPos,
+                                        length:      len(original),
+                                        alternative: alternative,
+                                })
+                        }</span>
+                        <span class="cov8" title="1">i += originalPos + 1</span>
+                }
+        }
+        <span class="cov8" title="1">return results</span>
+}
+
+func generateNewVariants(input string, positions []position) []string <span class="cov8" title="1">{
+        var results []string
+        for _, pos := range positions </span><span class="cov8" title="1">{
+                if !hasOverlap(pos, positions) </span><span class="cov8" title="1">{
+                        results = append(results, pos.replace(input))
+                }</span>
+        }
+        <span class="cov8" title="1">return results</span>
+}
+
+// We need to check for overlapping synonyms for situations like:
+//
+// synonyms = goeverneur,goev,gouverneur,gouv
+// input = 1e gouverneurstraat
+// synonyms key (original) =&gt; gouv
+// synonyms value (alternative) = goeverneur
+// resulting string = 1e goeverneurERNEURstraat &lt;-- not what we want
+func hasOverlap(current position, all []position) bool <span class="cov8" title="1">{
+        for _, other := range all </span><span class="cov8" title="1">{
+                if other.length &lt;= current.length </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">if current.start &lt; other.end() &amp;&amp; other.start &lt; current.end() </span><span class="cov8" title="1">{
+                        return true
+                }</span>
+        }
+        <span class="cov8" title="1">return false</span>
+}
+
+func readCsvFile(filepath string, bidi bool) (map[string][]string, error) <span class="cov8" title="1">{
+        file, err := os.Open(filepath)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("failed to open CSV file: %w", err)
+        }</span>
+        <span class="cov8" title="1">defer file.Close()
+
+        reader := csv.NewReader(file)
+        reader.FieldsPerRecord = -1 // allow variable number of columns per row, also allow blank lines
+        reader.Comment = '#'        // allow comments in CSV
+
+        records, err := reader.ReadAll()
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("failed to parse CSV file: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">result := make(map[string][]string)
+        for _, row := range records </span><span class="cov8" title="1">{
+                key := strings.ToLower(row[0])
+                result[key] = make([]string, 0)
+
+                // add all alternatives
+                for i := 1; i &lt; len(row); i++ </span><span class="cov8" title="1">{
+                        result[key] = append(result[key], strings.ToLower(row[i]))
+                }</span>
+
+                <span class="cov8" title="1">if bidi </span><span class="cov8" title="1">{
+                        // make result map bidirectional, so:
+                        // 1e =&gt; one,first | 2e =&gt; second
+                        // becomes:
+                        // 1e =&gt; one,first | 2e =&gt; second | one =&gt; 1e,first | first =&gt; 1e,one | second =&gt; 2e
+                        for _, alt := range result[key] </span><span class="cov8" title="1">{
+                                if _, ok := result[alt]; !ok </span><span class="cov8" title="1">{
+                                        result[alt] = make([]string, 0)
+                                }</span>
+                                <span class="cov8" title="1">result[alt] = append(result[alt], key)
+                                for _, other := range result[key] </span><span class="cov8" title="1">{
+                                        if other != alt </span><span class="cov8" title="1">{ // skip self
+                                                result[alt] = append(result[alt], other)
+                                        }</span>
+                                }
+                        }
+                }
+        }
+        <span class="cov8" title="1">return result, nil</span>
+}
+</pre>
+		
 		<pre class="file" id="file33" style="display: none">package search
 
 import (
@@ -4116,12 +4210,12 @@ var (
         deepObjectParamRegex = regexp.MustCompile(`\w+\[\w+]`)
 )
 
-func parseQueryParams(query url.Values) (collections d.CollectionsWithParams, searchTerm string, outputSRID d.SRID, limit int, err error) <span class="cov8" title="1">{
+func parseQueryParams(query url.Values) (collections d.CollectionsWithParams, searchTerms string, outputSRID d.SRID, limit int, err error) <span class="cov8" title="1">{
         err = validateNoUnknownParams(query)
         if err != nil </span><span class="cov8" title="1">{
                 return
         }</span>
-        <span class="cov8" title="1">searchTerm, searchTermErr := parseSearchTerm(query)
+        <span class="cov8" title="1">searchTerms, searchTermErr := parseSearchTerms(query)
         collections, collErr := parseCollections(query)
         outputSRID, outputSRIDErr := parseCrsToPostgisSRID(query, crsParam)
         limit, limitErr := parseLimit(query)
@@ -4157,10 +4251,10 @@ func parseCollections(query url.Values) (d.CollectionsWithParams, error) <span c
         <span class="cov8" title="1">return deepObjectParams, nil</span>
 }
 
-func parseSearchTerm(query url.Values) (searchTerm string, err error) <span class="cov8" title="1">{
-        searchTerm = query.Get(queryParam)
-        if searchTerm == "" </span><span class="cov0" title="0">{
-                err = fmt.Errorf("no search term provided, '%s' query parameter is required", queryParam)
+func parseSearchTerms(query url.Values) (searchTerms string, err error) <span class="cov8" title="1">{
+        searchTerms = query.Get(queryParam)
+        if searchTerms == "" </span><span class="cov0" title="0">{
+                err = fmt.Errorf("no search terms provided, '%s' query parameter is required", queryParam)
         }</span>
         <span class="cov8" title="1">return</span>
 }
