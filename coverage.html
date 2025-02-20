@@ -97,7 +97,7 @@
 				
 				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (81.0%)</option>
 				
-				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.9%)</option>
+				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.7%)</option>
 				
 				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
 				
@@ -3047,6 +3047,13 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
                 return fmt.Errorf("error creating numeric collation: %w", err)
         }</span>
 
+        // index used to pre-rank results when generic search terms are used
+        <span class="cov8" title="1">preRankIndex := fmt.Sprintf(`create index if not exists pre_rank_idx on %[1]s (char_length(suggest) asc, display_name collate "custom_numeric" asc);`, index)
+        _, err = p.db.Exec(p.ctx, preRankIndex)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating pre-rank index: %w", err)
+        }</span>
+
         <span class="cov8" title="1">return err</span>
 }
 </pre>
@@ -3507,8 +3514,8 @@ func makeSQL(index string, srid d.SRID) string <span class="cov8" title="1">{
                                         -- make a virtual table by creating tuples from the provided arrays.
                                         SELECT * FROM unnest($4::text[], $5::int[])
                                 )
-                        ORDER BY -- use same "order by" clause everywhere
-                            rank DESC,
+                        ORDER BY -- pre-rank generic search results (aka big result sets) by ordering on suggest length and display_name
+                            char_length(r.suggest) ASC,
                             r.display_name COLLATE "custom_numeric" ASC
                         LIMIT 500
                 ) r
