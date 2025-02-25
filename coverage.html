@@ -95,11 +95,11 @@
 				
 				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (81.1%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (81.0%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.7%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (77.6%)</option>
 				
 				<option value="file23">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -107,7 +107,7 @@
 				
 				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file26">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (84.6%)</option>
+				<option value="file26">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (83.3%)</option>
 				
 				<option value="file27">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
@@ -2806,13 +2806,14 @@ import (
         "github.com/jmoiron/sqlx"
         "github.com/mattn/go-sqlite3"
         "github.com/twpayne/go-geom"
+        "github.com/twpayne/go-geom/encoding/wkt"
 )
 
 const (
         sqliteDriverName = "sqlite3_with_extensions"
 
-        // fid,minx,miny,maxx,maxy,geom_type
-        nrOfStandardFieldsInQuery = 6
+        // fid,minx,miny,maxx,maxy,geom_type,geometry
+        nrOfStandardFieldsInQuery = 7
 )
 
 var once sync.Once
@@ -2868,6 +2869,7 @@ func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, externa
                     st_maxx(castautomagic(%[4]s)) as bbox_maxx,
                     st_maxy(castautomagic(%[4]s)) as bbox_maxy,
                     st_geometrytype(castautomagic(%[4]s)) as geom_type,
+                    st_astext(st_pointonsurface(castautomagic(%[4]s))) as geometry,
                     %[1]s -- all feature specific fields and any fields for external_fid
                 from %[2]s
                 %[5]s
@@ -2909,6 +2911,10 @@ func mapRowToRawRecord(row []any, fields []string, externalFidFields []string) (
         if geomType == "" </span><span class="cov0" title="0">{
                 return t.RawRecord{}, fmt.Errorf("encountered empty geometry type for fid %d", fid)
         }</span>
+        <span class="cov8" title="1">geometry, err := wkt.Unmarshal(row[6].(string))
+        if err != nil </span><span class="cov0" title="0">{
+                return t.RawRecord{}, err
+        }</span>
         <span class="cov8" title="1">return t.RawRecord{
                 FeatureID: fid,
                 Bbox: geom.NewBounds(geom.XY).Set(
@@ -2918,6 +2924,7 @@ func mapRowToRawRecord(row []any, fields []string, externalFidFields []string) (
                         bbox[3].(float64),
                 ),
                 GeometryType:      geomType,
+                Geometry:          geometry.(*geom.Point),
                 FieldValues:       row[nrOfStandardFieldsInQuery : nrOfStandardFieldsInQuery+len(fields)],
                 ExternalFidValues: row[nrOfStandardFieldsInQuery+len(fields) : nrOfStandardFieldsInQuery+len(fields)+len(externalFidFields)],
         }, nil</span>
@@ -2962,10 +2969,10 @@ func (p *Postgres) Load(records []t.SearchIndexRecord, index string) (int64, err
         loaded, err := p.db.CopyFrom(
                 p.ctx,
                 pgx.Identifier{index},
-                []string{"feature_id", "external_fid", "collection_id", "collection_version", "display_name", "suggest", "geometry_type", "bbox"},
+                []string{"feature_id", "external_fid", "collection_id", "collection_version", "display_name", "suggest", "geometry_type", "bbox", "geometry"},
                 pgx.CopyFromSlice(len(records), func(i int) ([]interface{}, error) </span><span class="cov8" title="1">{
                         r := records[i]
-                        return []any{r.FeatureID, r.ExternalFid, r.CollectionID, r.CollectionVersion, r.DisplayName, r.Suggest, r.GeometryType, r.Bbox}, nil
+                        return []any{r.FeatureID, r.ExternalFid, r.CollectionID, r.CollectionVersion, r.DisplayName, r.Suggest, r.GeometryType, r.Bbox, r.Geometry}, nil
                 }</span>),
         )
         <span class="cov8" title="1">if err != nil </span><span class="cov0" title="0">{
@@ -3025,6 +3032,7 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
                 suggest                         text                                         not null,
                 geometry_type                 geometry_type                         not null,
                 bbox                                 geometry(polygon, %[2]d) null,
+                geometry            geometry(point, %[2]d)   null,
             ts                  tsvector                 generated always as (to_tsvector('custom_dict', suggest)) stored,
                 primary key (id, collection_id, collection_version)
         ) -- partition by list(collection_id);`, index, t.WGS84) // TODO partitioning comes later
@@ -3084,6 +3092,7 @@ type RawRecord struct {
         ExternalFidValues []any
         Bbox              *geom.Bounds
         GeometryType      string
+        Geometry          *geom.Point
 }
 
 type SearchIndexRecord struct {
@@ -3095,6 +3104,7 @@ type SearchIndexRecord struct {
         Suggest           string
         GeometryType      string
         Bbox              *geom.Polygon
+        Geometry          *geom.Point
 }
 
 type Transformer struct{}
@@ -3129,7 +3139,9 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                         return nil, err
                 }</span>
 
-                <span class="cov8" title="1">externalFid, err := generateExternalFid(collection.ID, collection.Search.ETL.ExternalFid, r.ExternalFidValues)
+                <span class="cov8" title="1">geometry := r.Geometry.SetSRID(WGS84)
+
+                externalFid, err := generateExternalFid(collection.ID, collection.Search.ETL.ExternalFid, r.ExternalFidValues)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
@@ -3145,6 +3157,7 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                                 Suggest:           suggestion,
                                 GeometryType:      r.GeometryType,
                                 Bbox:              bbox,
+                                Geometry:          geometry,
                         }
                         result = append(result, resultRecord)
                 }</span>
@@ -3169,21 +3182,16 @@ func (t Transformer) renderTemplate(templateFromConfig string, fieldValuesByName
 
 func (r RawRecord) transformBbox() (*geom.Polygon, error) <span class="cov8" title="1">{
         if strings.EqualFold(r.GeometryType, "POINT") </span><span class="cov8" title="1">{
-                // create valid bbox in case original geom is a point by expanding it a bit (eventually we'll replace this with something better)
-                minx := r.Bbox.Min(0) - 0.1
-                miny := r.Bbox.Min(1) - 0.1
-                maxx := r.Bbox.Max(0) + 0.1
-                maxy := r.Bbox.Max(1) + 0.1
-                r.Bbox = geom.NewBounds(geom.XY).Set(minx, miny, maxx, maxy)
+                return nil, nil // No bbox for point geometries
         }</span>
-        <span class="cov8" title="1">if surfaceArea(r.Bbox) &lt;= 0 </span><span class="cov0" title="0">{
+        <span class="cov0" title="0">if surfaceArea(r.Bbox) &lt;= 0 </span><span class="cov0" title="0">{
                 return nil, errors.New("bbox area must be greater than zero")
         }</span>
-        <span class="cov8" title="1">return r.Bbox.Polygon().SetSRID(WGS84), nil</span>
+        <span class="cov0" title="0">return r.Bbox.Polygon().SetSRID(WGS84), nil</span>
 }
 
 // Copied from https://github.com/PDOK/gokoala/blob/070ec77b2249553959330ff8029bfdf48d7e5d86/internal/ogc/features/url.go#L264
-func surfaceArea(bbox *geom.Bounds) float64 <span class="cov8" title="1">{
+func surfaceArea(bbox *geom.Bounds) float64 <span class="cov0" title="0">{
         // Use the same logic as bbox.Area() in https://github.com/go-spatial/geom to calculate surface area.
         // The bounds.Area() in github.com/twpayne/go-geom behaves differently and is not what we're looking for.
         return math.Abs((bbox.Max(1) - bbox.Min(1)) * (bbox.Max(0) - bbox.Min(0)))
@@ -3455,6 +3463,7 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQu
         return mapRowsToFeatures(queryCtx, rows)</span>
 }
 
+//nolint:funlen
 func makeSQL(index string, srid d.SRID) string <span class="cov8" title="1">{
         // language=postgresql
         return fmt.Sprintf(`
@@ -3473,6 +3482,7 @@ func makeSQL(index string, srid d.SRID) string <span class="cov8" title="1">{
                         r.collection_version,
                         r.geometry_type,
                         r.bbox,
+                        r.geometry,
                         r.suggest,
                         CASE WHEN r.display_name = r.suggest THEN
                                 (ts_rank(r.ts, (SELECT query FROM query_exact), 1) + 0.01 + ts_rank(r.ts, (SELECT query FROM query_wildcard), 1)) * rel.relevance
@@ -3516,6 +3526,7 @@ func makeSQL(index string, srid d.SRID) string <span class="cov8" title="1">{
                 rn.collection_version,
                 rn.geometry_type,
                 st_transform(rn.bbox, %[2]d)::geometry AS bbox,
+                st_transform(rn.geometry, %[2]d)::geometry AS geometry,
                 rn.rank,
                 rn.highlighted_text
         FROM (
@@ -3570,20 +3581,25 @@ func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureColle
         for rows.Next() </span><span class="cov8" title="1">{
                 var displayName, highlightedText, featureID, collectionID, collectionVersion, geomType string
                 var rank float64
-                var bbox geom.T
+                var bbox, geometry geom.T
                 var externalFid *string
 
                 if err := rows.Scan(&amp;displayName, &amp;featureID, &amp;externalFid, &amp;collectionID, &amp;collectionVersion, &amp;geomType,
-                        &amp;bbox, &amp;rank, &amp;highlightedText); err != nil </span><span class="cov0" title="0">{
+                        &amp;bbox, &amp;geometry, &amp;rank, &amp;highlightedText); err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov8" title="1">geojsonGeom, err := geojson.Encode(bbox, geojson.EncodeGeometryWithMaxDecimalDigits(10))
+                <span class="cov8" title="1">geojsonBbox, err := geojson.Encode(bbox, geojson.EncodeGeometryWithMaxDecimalDigits(10))
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov8" title="1">geojsonGeom, err := geojson.Encode(geometry, geojson.EncodeGeometryWithMaxDecimalDigits(10))
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
                 <span class="cov8" title="1">fc.Features = append(fc.Features, &amp;d.Feature{
                         ID:       getFeatureID(externalFid, featureID),
                         Geometry: geojsonGeom,
+                        Bbox:     geojsonBbox,
                         Properties: map[string]any{
                                 d.PropCollectionID:      collectionID,
                                 d.PropCollectionVersion: collectionVersion,
@@ -3642,6 +3658,7 @@ type Feature struct {
         Type       featureType       `json:"type"`
         Properties map[string]any    `json:"properties"`
         Geometry   *geojson.Geometry `json:"geometry"`
+        Bbox       *geojson.Geometry `json:"bbox"`
         // We expect feature ids to be auto-incrementing integers (which is the default in geopackages)
         // since we use it for cursor-based pagination.
         ID    string `json:"id"`
