@@ -107,7 +107,7 @@
 				
 				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file26">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (83.3%)</option>
+				<option value="file26">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (83.7%)</option>
 				
 				<option value="file27">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
@@ -117,9 +117,9 @@
 				
 				<option value="file30">github.com/PDOK/gomagpie/internal/search/json.go (61.3%)</option>
 				
-				<option value="file31">github.com/PDOK/gomagpie/internal/search/main.go (77.6%)</option>
+				<option value="file31">github.com/PDOK/gomagpie/internal/search/main.go (75.5%)</option>
 				
-				<option value="file32">github.com/PDOK/gomagpie/internal/search/query_expansion.go (94.7%)</option>
+				<option value="file32">github.com/PDOK/gomagpie/internal/search/query_expansion.go (92.2%)</option>
 				
 				<option value="file33">github.com/PDOK/gomagpie/internal/search/url.go (89.2%)</option>
 				
@@ -3411,6 +3411,7 @@ func SetupBuildingBlocks(engine *engine.Engine, _ string) <span class="cov8" tit
 import (
         "context"
         "fmt"
+        "log"
 
         d "github.com/PDOK/gomagpie/internal/search/domain"
         "github.com/jackc/pgx/v5"
@@ -3462,6 +3463,7 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQu
         wildcardQuery := searchQuery.ToWildcardQuery()
         exactMatchQuery := searchQuery.ToExactMatchQuery()
         names, versions, relevance := collections.NamesAndVersionsAndRelevance()
+        log.Printf("\nSEARCH QUERY (wildcard): %s\n", wildcardQuery)
 
         // Execute search query
         rows, err := p.db.Query(queryCtx, sql, limit, wildcardQuery, exactMatchQuery, names, versions, relevance)
@@ -3722,8 +3724,8 @@ type SearchQuery struct {
         withSynonyms    map[string][]string
 }
 
-func NewSearchQuery(words []string, withoutSynonyms map[string]struct{}, withSynonyms map[string][]string) SearchQuery <span class="cov8" title="1">{
-        return SearchQuery{words, withoutSynonyms, withSynonyms}
+func NewSearchQuery(words []string, withoutSynonyms map[string]struct{}, withSynonyms map[string][]string) *SearchQuery <span class="cov8" title="1">{
+        return &amp;SearchQuery{words, withoutSynonyms, withSynonyms}
 }</span>
 
 func (q *SearchQuery) ToWildcardQuery() string <span class="cov8" title="1">{
@@ -3994,6 +3996,7 @@ func NewSearch(e *engine.Engine, dbConn string, searchIndex string, rewritesFile
 // Search autosuggest locations based on user input
 func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
         return func(w http.ResponseWriter, r *http.Request) </span><span class="cov8" title="1">{
+                // Validate
                 if err := s.engine.OpenAPI.ValidateRequest(r); err != nil </span><span class="cov8" title="1">{
                         engine.RenderProblem(engine.ProblemBadRequest, w, err.Error())
                         return
@@ -4004,8 +4007,15 @@ func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
                         return
                 }</span>
 
-                <span class="cov8" title="1">fc, err := s.datasource.SearchFeaturesAcrossCollections(r.Context(),
-                        s.queryExpansion.Expand(searchTerms), collections, outputSRID, limit)
+                // Query expansion
+                <span class="cov8" title="1">searchQuery, err := s.queryExpansion.Expand(r.Context(), searchTerms)
+                if err != nil </span><span class="cov0" title="0">{
+                        handleQueryError(w, err)
+                        return
+                }</span>
+
+                // Perform actual search
+                <span class="cov8" title="1">fc, err := s.datasource.SearchFeaturesAcrossCollections(r.Context(), *searchQuery, collections, outputSRID, limit)
                 if err != nil </span><span class="cov0" title="0">{
                         handleQueryError(w, err)
                         return
@@ -4015,6 +4025,7 @@ func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
                         return
                 }</span>
 
+                // Output
                 <span class="cov8" title="1">format := s.engine.CN.NegotiateFormat(r)
                 switch format </span>{
                 case engine.FormatGeoJSON, engine.FormatJSON:<span class="cov8" title="1">
@@ -4076,6 +4087,7 @@ func newDatasource(e *engine.Engine, dbConn string, searchIndex string) ds.Datas
 		<pre class="file" id="file32" style="display: none">package search
 
 import (
+        "context"
         "encoding/csv"
         "errors"
         "fmt"
@@ -4083,6 +4095,7 @@ import (
         "slices"
         "sort"
         "strings"
+        "time"
 
         "github.com/PDOK/gomagpie/internal/search/domain"
 )
@@ -4117,25 +4130,34 @@ func NewQueryExpansion(rewritesFile, synonymsFile string) (*QueryExpansion, erro
 }
 
 // Expand Perform query expansion, see https://en.wikipedia.org/wiki/Query_expansion
-func (s QueryExpansion) Expand(searchTerms string) domain.SearchQuery <span class="cov8" title="1">{
-        rewritten := rewrite(strings.ToLower(searchTerms), s.rewrites)
-        return domain.NewSearchQuery(expandSynonyms(rewritten, s.synonyms))
-}</span>
+func (s QueryExpansion) Expand(ctx context.Context, searchTerms string) (*domain.SearchQuery, error) <span class="cov8" title="1">{
+        expandCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+        defer cancel()
 
-func rewrite(input string, mapping map[string][]string) string <span class="cov8" title="1">{
+        rewritten, err := rewrite(expandCtx, strings.ToLower(searchTerms), s.rewrites)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">words, wordsWithoutSynonyms, wordsWithSynonyms, err := expandSynonyms(expandCtx, rewritten, s.synonyms)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">return domain.NewSearchQuery(words, wordsWithoutSynonyms, wordsWithSynonyms), expandCtx.Err()</span>
+}
+
+func rewrite(ctx context.Context, input string, mapping map[string][]string) (string, error) <span class="cov8" title="1">{
         for original, alternatives := range mapping </span><span class="cov8" title="1">{
                 for _, alternative := range alternatives </span><span class="cov8" title="1">{
                         input = strings.ReplaceAll(input, alternative, original)
                 }</span>
         }
-        <span class="cov8" title="1">return input</span>
+        <span class="cov8" title="1">return input, ctx.Err()</span>
 }
 
 // position is a substring match in the given search term
 type position struct {
         start       int
         length      int
-        original    string
         alternative string
 }
 
@@ -4147,7 +4169,9 @@ func (p position) replace(input string) string <span class="cov8" title="1">{
         return input[:p.start] + p.alternative + input[p.end():]
 }</span>
 
-func expandSynonyms(input string, mapping map[string][]string) ([]string, map[string]struct{}, map[string][]string) <span class="cov8" title="1">{
+func expandSynonyms(ctx context.Context, input string, mapping map[string][]string) ([]string, map[string]struct{},
+        map[string][]string, error) <span class="cov8" title="1">{
+
         words := uniqueSlice(strings.Fields(input))
 
         wordsWithSynonyms := make(map[string][]string)
@@ -4166,7 +4190,10 @@ func expandSynonyms(input string, mapping map[string][]string) ([]string, map[st
                         })
 
                         <span class="cov8" title="1">for _, newVariant := range generateNewVariants(existingVariant, positions) </span><span class="cov8" title="1">{
-                                if !slices.Contains(variants, newVariant) </span><span class="cov8" title="1">{
+                                if err := ctx.Err(); err != nil </span><span class="cov0" title="0">{
+                                        return nil, nil, nil, err // timeout encountered
+                                }</span>
+                                <span class="cov8" title="1">if !slices.Contains(variants, newVariant) </span><span class="cov8" title="1">{
                                         variants = append(variants, newVariant) // continue for-loop by appending to slice
                                         wordsWithSynonyms[word] = append(wordsWithSynonyms[word], newVariant)
                                 }</span>
@@ -4181,7 +4208,7 @@ func expandSynonyms(input string, mapping map[string][]string) ([]string, map[st
                 }
                 <span class="cov8" title="1">wordsWithoutSynonyms[word] = struct{}{}</span>
         }
-        <span class="cov8" title="1">return words, wordsWithoutSynonyms, wordsWithSynonyms</span>
+        <span class="cov8" title="1">return words, wordsWithoutSynonyms, wordsWithSynonyms, ctx.Err()</span>
 }
 
 // replaces all duplicates in a slice (note: slices.compact() only replaces consecutive duplicates).
@@ -4211,7 +4238,6 @@ func mapPositions(input string, mapping map[string][]string) []position <span cl
                                 results = append(results, position{
                                         start:       i + originalPos,
                                         length:      len(original),
-                                        original:    input,
                                         alternative: alternative,
                                 })
                         }</span>
