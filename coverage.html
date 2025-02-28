@@ -107,7 +107,7 @@
 				
 				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file26">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (83.7%)</option>
+				<option value="file26">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (76.0%)</option>
 				
 				<option value="file27">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
@@ -3601,7 +3601,7 @@ func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureColle
                         &amp;bbox, &amp;geometry, &amp;rank, &amp;highlightedText); err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov8" title="1">geojsonBbox, err := geojson.Encode(bbox, geojson.EncodeGeometryWithMaxDecimalDigits(10))
+                <span class="cov8" title="1">geojsonBbox, err := encodeBBox(bbox)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
@@ -3632,6 +3632,23 @@ func getFeatureID(externalFid *string, featureID string) string <span class="cov
                 return *externalFid
         }</span>
         <span class="cov8" title="1">return featureID</span>
+}
+
+// adapted from https://github.com/twpayne/go-geom/blob/b22fd061f1531a51582333b5bd45710a455c4978/encoding/geojson/geojson.go#L525
+// encodeBBox encodes b as a GeoJson Bounding Box.
+func encodeBBox(bbox geom.T) (*[]float64, error) <span class="cov8" title="1">{
+        if bbox == nil </span><span class="cov8" title="1">{
+                return nil, nil
+        }</span>
+        <span class="cov0" title="0">b := bbox.Bounds()
+        switch l := b.Layout(); l </span>{
+        case geom.XY, geom.XYM:<span class="cov0" title="0">
+                return &amp;[]float64{b.Min(0), b.Min(1), b.Max(0), b.Max(1)}, nil</span>
+        case geom.XYZ, geom.XYZM, geom.NoLayout:<span class="cov0" title="0">
+                return nil, fmt.Errorf("unsupported type: %d", rune(l))</span>
+        default:<span class="cov0" title="0">
+                return nil, fmt.Errorf("unsupported type: %d", rune(l))</span>
+        }
 }
 </pre>
 		
@@ -3671,7 +3688,7 @@ type Feature struct {
         Type       featureType       `json:"type"`
         Properties map[string]any    `json:"properties"`
         Geometry   *geojson.Geometry `json:"geometry"`
-        Bbox       *geojson.Geometry `json:"bbox"`
+        Bbox       *[]float64        `json:"bbox"`
         // We expect feature ids to be auto-incrementing integers (which is the default in geopackages)
         // since we use it for cursor-based pagination.
         ID    string `json:"id"`
