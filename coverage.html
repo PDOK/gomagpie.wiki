@@ -111,7 +111,7 @@
 				
 				<option value="file27">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
-				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/search.go (92.9%)</option>
+				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/search.go (92.7%)</option>
 				
 				<option value="file29">github.com/PDOK/gomagpie/internal/search/error.go (0.0%)</option>
 				
@@ -3754,11 +3754,9 @@ func (q *SearchQuery) toString(wildcard bool) string <span class="cov8" title="1
                         if wildcard </span><span class="cov8" title="1">{
                                 sb.WriteString(Wildcard)
                         }</span>
-                        <span class="cov8" title="1">for j, synonym := range synonyms </span><span class="cov8" title="1">{
-                                if j != len(synonym)-1 </span><span class="cov8" title="1">{
-                                        sb.WriteString(" | ")
-                                }</span>
-                                <span class="cov8" title="1">sb.WriteString(synonym)
+                        <span class="cov8" title="1">for _, synonym := range synonyms </span><span class="cov8" title="1">{
+                                sb.WriteString(" | ")
+                                sb.WriteString(synonym)
                                 if wildcard </span><span class="cov8" title="1">{
                                         sb.WriteString(Wildcard)
                                 }</span>
