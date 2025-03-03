@@ -190,7 +190,7 @@ const (
         exactMatchMultiplier     = "exact-match-multiplier"
         primarySuggestMultiplier = "primary-suggest-multiplier"
         rankThreshold            = "rank-threshold"
-        preRankLimit             = "pre-rank-limit"
+        preRankLimitMultiplier   = "pre-rank-limit-multiplier"
 )
 
 var (
@@ -363,11 +363,11 @@ func main() <span class="cov0" title="0">{
                                         Value:    40000,
                                 },
                                 &amp;cli.IntFlag{
-                                        Name:     preRankLimit,
-                                        EnvVars:  []string{strcase.ToScreamingSnake(preRankLimit)},
+                                        Name:     preRankLimitMultiplier,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(preRankLimitMultiplier)},
                                         Usage:    "The number of results which are pre-ranked when the rank threshold is hit",
                                         Required: false,
-                                        Value:    400,
+                                        Value:    10,
                                 },
                         },
                         Action: func(c *cli.Context) error </span><span class="cov0" title="0">{
@@ -400,7 +400,7 @@ func main() <span class="cov0" title="0">{
                                         c.Float64(exactMatchMultiplier),
                                         c.Float64(primarySuggestMultiplier),
                                         c.Int(rankThreshold),
-                                        c.Int(preRankLimit),
+                                        c.Int(preRankLimitMultiplier),
                                 )
                                 if err != nil </span><span class="cov0" title="0">{
                                         return err
@@ -3156,7 +3156,7 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
         }</span>
 
         // index used to pre-rank results when generic search terms are used
-        <span class="cov8" title="1">preRankIndex := fmt.Sprintf(`create index if not exists pre_rank_idx on %[1]s (char_length(suggest) asc, display_name collate "custom_numeric" asc);`, index)
+        <span class="cov8" title="1">preRankIndex := fmt.Sprintf(`create index if not exists pre_rank_idx on %[1]s (array_length(string_to_array(suggest, ' '), 1) asc, display_name collate "custom_numeric" asc);`, index)
         _, err = p.db.Exec(p.ctx, preRankIndex)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating pre-rank index: %w", err)
@@ -3515,10 +3515,10 @@ type Postgres struct {
         exactMatchMultiplier     float64
         primarySuggestMultiplier float64
         rankThreshold            int
-        preRankLimit             int
+        preRankLimitMultiplier   int
 }
 
-func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimit int) (*Postgres, error) <span class="cov8" title="1">{
+func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) (*Postgres, error) <span class="cov8" title="1">{
         ctx := context.Background()
         config, err := pgxpool.ParseConfig(dbConn)
         if err != nil </span><span class="cov0" title="0">{
@@ -3542,7 +3542,7 @@ func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, 
                 exactMatchMultiplier,
                 primarySuggestMultiplier,
                 rankThreshold,
-                preRankLimit,
+                preRankLimitMultiplier,
         }, nil</span>
 }
 
@@ -3577,7 +3577,7 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQu
                 p.exactMatchMultiplier,
                 p.primarySuggestMultiplier,
                 p.rankThreshold,
-                p.preRankLimit}, bboxQueryArgs...)
+                p.preRankLimitMultiplier}, bboxQueryArgs...)
         rows, err := p.db.Query(queryCtx, sql, queryArgs...)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("query '%s' failed: %w", sql, err)
@@ -3609,22 +3609,9 @@ func makeSQL(index string, srid d.SRID, bboxFilter string) string <span class="c
                         r.bbox,
                         r.geometry,
                         r.suggest,
-                        CASE WHEN r.display_name = r.suggest THEN
-                                (
-                                    ts_rank_cd(r.ts, (SELECT query FROM query_exact), $7) * $8 * $9 + ts_rank_cd(r.ts, (SELECT query FROM query_wildcard), $7)
-                                ) * rel.relevance
-                        ELSE
-                                (
-                                    ts_rank_cd(r.ts, (SELECT query FROM query_exact), $7) * $8 + ts_rank_cd(r.ts, (SELECT query FROM query_wildcard), $7)
-                                ) * rel.relevance
-                        END AS rank,
-                        ts_headline('custom_dict', r.suggest, (SELECT query FROM query_wildcard)) AS highlighted_text
+                        r.ts
                 FROM
                         %[1]s r
-                LEFT JOIN
-                        (SELECT * FROM unnest($4::text[], $6::float[]) rel(collection_id,relevance)) rel
-                ON
-                        rel.collection_id = r.collection_id
                 WHERE
                         r.ts @@ (SELECT query FROM query_wildcard) AND (r.collection_id, r.collection_version) IN (
                                 -- make a virtual table by creating tuples from the provided arrays.
@@ -3637,14 +3624,9 @@ func makeSQL(index string, srid d.SRID, bboxFilter string) string <span class="c
                     COUNT(*) c
             FROM (
                 SELECT
-                        r.id
+                                r.feature_id
                 FROM
-                        %[1]s r
-                        WHERE
-                                r.ts @@ (SELECT query FROM query_wildcard) AND (r.collection_id, r.collection_version) IN (
-                                        -- make a virtual table by creating tuples from the provided arrays.
-                                        SELECT * FROM unnest($4::text[], $5::int[])
-                                )
+                                results r
                 LIMIT $10
             )
         )
@@ -3658,10 +3640,10 @@ func makeSQL(index string, srid d.SRID, bboxFilter string) string <span class="c
                 st_transform(rn.bbox, %[2]d)::geometry AS bbox,
                 st_transform(rn.geometry, %[2]d)::geometry AS geometry,
                 rn.rank,
-                rn.highlighted_text
+                ts_headline('custom_dict', rn.suggest, (SELECT query FROM query_wildcard)) AS highlighted_text
         FROM (
                 SELECT
-                        *,
+                        r.*,
                         ROW_NUMBER() OVER (
                                 PARTITION BY
                                         r.display_name,
@@ -3674,29 +3656,44 @@ func makeSQL(index string, srid d.SRID, bboxFilter string) string <span class="c
                                         r.display_name COLLATE "custom_numeric" ASC
                         ) AS row_number
                 FROM (
-                    -- a UNION ALL is used, because a CASE in the ORDER BY clause causes a sequence scan instead of an index scan
-                        -- because of 1 = 1 in the WHERE clauses below the results are only added if WHEN is true, otherwise the results are ignored
-                        (
-                                SELECT
-                                        *
-                                FROM
-                                        results r
-                                WHERE
-                                    -- less then rank threshold results don't need to be pre-ranked, they can be ranked based on score
-                                        CASE WHEN (SELECT c from results_count) &lt; $10 THEN 1 = 1 END
-                        ) UNION ALL (
-                            SELECT
-                                        *
-                                FROM
-                                        results r
-                                WHERE
-                                    -- pre-rank more then rank threshold results by ordering on suggest length and display_name
-                                        CASE WHEN (SELECT c from results_count) = $10 THEN 1 = 1 END
-                                ORDER BY
-                                        char_length(r.suggest) ASC,
-                                        r.display_name COLLATE "custom_numeric" ASC
-                                LIMIT $11 -- return limited pre-ranked results for ranking based on score
-                        )
+                        SELECT
+                                u.*,
+                                CASE WHEN u.display_name = u.suggest THEN (
+                                        ts_rank_cd(u.ts, (SELECT query FROM query_exact), $7) * $8 * $9 + ts_rank_cd(u.ts, (SELECT query FROM query_wildcard), $7)
+                                ) * rel.relevance
+                                ELSE (
+                                        ts_rank_cd(u.ts, (SELECT query FROM query_exact), $7) * $8 + ts_rank_cd(u.ts, (SELECT query FROM query_wildcard), $7)
+                                ) * rel.relevance
+                                END AS rank
+                        FROM (
+                                -- a UNION ALL is used, because a CASE in the ORDER BY clause causes a sequence scan instead of an index scan
+                                -- because of 1 = 1 in the WHERE clauses below the results are only added if WHEN is true, otherwise the results are ignored
+                                (
+                                        SELECT
+                                                *
+                                        FROM
+                                                results r
+                                        WHERE
+                                                -- less then rank threshold results don't need to be pre-ranked, they can be ranked based on score
+                                                CASE WHEN (SELECT c from results_count) &lt; $10 THEN 1 = 1 END
+                                ) UNION ALL (
+                                        SELECT
+                                                *
+                                        FROM
+                                                results r
+                                        WHERE
+                                                -- pre-rank more then rank threshold results by ordering on suggest length and display_name
+                                                CASE WHEN (SELECT c from results_count) = $10 THEN 1 = 1 END
+                                        ORDER BY
+                                                array_length(string_to_array(r.suggest, ' '), 1) ASC,
+                                                r.display_name COLLATE "custom_numeric" ASC
+                                        LIMIT $1::int * $11::int -- return limited pre-ranked results for ranking based on score
+                                )
+                        ) u
+                        LEFT JOIN
+                                (SELECT * FROM unnest($4::text[], $6::float[]) rel(collection_id,relevance)) rel
+                        ON
+                                rel.collection_id = u.collection_id
                 ) r
         ) rn
         WHERE rn.row_number = 1
@@ -4127,7 +4124,7 @@ type Search struct {
         json           *jsonFeatures
 }
 
-func NewSearch(e *engine.Engine, dbConn string, searchIndex string, rewritesFile string, synonymsFile string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimit int) (*Search, error) <span class="cov8" title="1">{
+func NewSearch(e *engine.Engine, dbConn string, searchIndex string, rewritesFile string, synonymsFile string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) (*Search, error) <span class="cov8" title="1">{
         queryExpansion, err := NewQueryExpansion(rewritesFile, synonymsFile)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
@@ -4142,7 +4139,7 @@ func NewSearch(e *engine.Engine, dbConn string, searchIndex string, rewritesFile
                         exactMatchMultiplier,
                         primarySuggestMultiplier,
                         rankThreshold,
-                        preRankLimit,
+                        preRankLimitMultiplier,
                 ),
                 json:           newJSONFeatures(e),
                 queryExpansion: queryExpansion,
@@ -4237,7 +4234,7 @@ func (s *Search) enrichFeaturesWithHref(fc *domain.FeatureCollection, outputCRS 
         <span class="cov8" title="1">return nil</span>
 }
 
-func newDatasource(e *engine.Engine, dbConn string, searchIndex string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimit int) ds.Datasource <span class="cov8" title="1">{
+func newDatasource(e *engine.Engine, dbConn string, searchIndex string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) ds.Datasource <span class="cov8" title="1">{
         datasource, err := postgres.NewPostgres(
                 dbConn,
                 timeout,
@@ -4246,7 +4243,7 @@ func newDatasource(e *engine.Engine, dbConn string, searchIndex string, rankNorm
                 exactMatchMultiplier,
                 primarySuggestMultiplier,
                 rankThreshold,
-                preRankLimit,
+                preRankLimitMultiplier,
         )
         if err != nil </span><span class="cov0" title="0">{
                 log.Fatalf("failed to create datasource: %v", err)
