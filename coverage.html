@@ -2971,7 +2971,7 @@ func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, externa
                 <span class="cov8" title="1">if len(row) != len(fields)+len(externalFidFields)+nrOfStandardFieldsInQuery </span><span class="cov0" title="0">{
                         return nil, fmt.Errorf("unexpected row length (%v)", len(row))
                 }</span>
-                <span class="cov8" title="1">record, err := mapRowToRawRecord(row, fields, externalFidFields)
+                <span class="cov8" title="1">record, err := mapRowToRawRecord(row, fields, externalFidFields, table.Name)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
@@ -2980,7 +2980,7 @@ func (g *GeoPackage) Extract(table config.FeatureTable, fields []string, externa
         <span class="cov8" title="1">return result, nil</span>
 }
 
-func mapRowToRawRecord(row []any, fields []string, externalFidFields []string) (t.RawRecord, error) <span class="cov8" title="1">{
+func mapRowToRawRecord(row []any, fields []string, externalFidFields []string, tableName string) (t.RawRecord, error) <span class="cov8" title="1">{
         bbox := row[1:5]
 
         fid := row[0].(int64)
@@ -3007,6 +3007,7 @@ func mapRowToRawRecord(row []any, fields []string, externalFidFields []string) (
                 Geometry:          geometry.(*geom.Point),
                 FieldValues:       row[nrOfStandardFieldsInQuery : nrOfStandardFieldsInQuery+len(fields)],
                 ExternalFidValues: row[nrOfStandardFieldsInQuery+len(fields) : nrOfStandardFieldsInQuery+len(fields)+len(externalFidFields)],
+                ExternalFidBase:   tableName,
         }, nil</span>
 }
 </pre>
@@ -3191,6 +3192,7 @@ type RawRecord struct {
         FeatureID         int64
         FieldValues       []any
         ExternalFidValues []any
+        ExternalFidBase   string
         Bbox              *geom.Bounds
         GeometryType      string
         Geometry          *geom.Point
@@ -3242,7 +3244,7 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
 
                 <span class="cov8" title="1">geometry := r.Geometry
 
-                externalFid, err := generateExternalFid(collection.ID, collection.Search.ETL.ExternalFid, r.ExternalFidValues)
+                externalFid, err := generateExternalFid(r.ExternalFidBase, collection.Search.ETL.ExternalFid, r.ExternalFidValues)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
