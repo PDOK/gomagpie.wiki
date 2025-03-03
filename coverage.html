@@ -87,41 +87,43 @@
 				
 				<option value="file15">github.com/PDOK/gomagpie/internal/engine/templatefuncs.go (100.0%)</option>
 				
-				<option value="file16">github.com/PDOK/gomagpie/internal/engine/util/filereader.go (75.6%)</option>
+				<option value="file16">github.com/PDOK/gomagpie/internal/engine/util/area.go (100.0%)</option>
 				
-				<option value="file17">github.com/PDOK/gomagpie/internal/engine/util/json.go (73.7%)</option>
+				<option value="file17">github.com/PDOK/gomagpie/internal/engine/util/filereader.go (75.6%)</option>
 				
-				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
+				<option value="file18">github.com/PDOK/gomagpie/internal/engine/util/json.go (73.7%)</option>
 				
-				<option value="file19">github.com/PDOK/gomagpie/internal/etl/etl.go (81.1%)</option>
+				<option value="file19">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/etl/etl.go (81.1%)</option>
 				
-				<option value="file21">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.6%)</option>
+				<option value="file21">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (77.6%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.4%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (78.9%)</option>
 				
-				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (100.0%)</option>
+				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
-				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
+				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (100.0%)</option>
 				
-				<option value="file26">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (76.0%)</option>
+				<option value="file26">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file27">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
+				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (78.8%)</option>
 				
-				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/search.go (92.7%)</option>
+				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
-				<option value="file29">github.com/PDOK/gomagpie/internal/search/error.go (0.0%)</option>
+				<option value="file29">github.com/PDOK/gomagpie/internal/search/domain/search.go (92.7%)</option>
 				
-				<option value="file30">github.com/PDOK/gomagpie/internal/search/json.go (61.3%)</option>
+				<option value="file30">github.com/PDOK/gomagpie/internal/search/error.go (0.0%)</option>
 				
-				<option value="file31">github.com/PDOK/gomagpie/internal/search/main.go (75.5%)</option>
+				<option value="file31">github.com/PDOK/gomagpie/internal/search/json.go (61.3%)</option>
 				
-				<option value="file32">github.com/PDOK/gomagpie/internal/search/query_expansion.go (92.2%)</option>
+				<option value="file32">github.com/PDOK/gomagpie/internal/search/main.go (75.5%)</option>
 				
-				<option value="file33">github.com/PDOK/gomagpie/internal/search/url.go (89.2%)</option>
+				<option value="file33">github.com/PDOK/gomagpie/internal/search/query_expansion.go (92.2%)</option>
+				
+				<option value="file34">github.com/PDOK/gomagpie/internal/search/url.go (87.2%)</option>
 				
 				</select>
 			</div>
@@ -2547,6 +2549,22 @@ func firstUpper(s string) string <span class="cov8" title="1">{
 		<pre class="file" id="file16" style="display: none">package util
 
 import (
+        "math"
+
+        "github.com/twpayne/go-geom"
+)
+
+// Copied from https://github.com/PDOK/gokoala/blob/070ec77b2249553959330ff8029bfdf48d7e5d86/internal/ogc/features/url.go#L264
+func SurfaceArea(bbox *geom.Bounds) float64 <span class="cov8" title="1">{
+        // Use the same logic as bbox.Area() in https://github.com/go-spatial/geom to calculate surface area.
+        // The bounds.Area() in github.com/twpayne/go-geom behaves differently and is not what we're looking for.
+        return math.Abs((bbox.Max(1) - bbox.Min(1)) * (bbox.Max(0) - bbox.Min(0)))
+}</span>
+</pre>
+		
+		<pre class="file" id="file17" style="display: none">package util
+
+import (
         "bytes"
         "compress/gzip"
         "errors"
@@ -2625,7 +2643,7 @@ func readPlainContents(filePath string) (string, error) <span class="cov8" title
 }
 </pre>
 		
-		<pre class="file" id="file17" style="display: none">package util
+		<pre class="file" id="file18" style="display: none">package util
 
 import (
         "bytes"
@@ -2670,7 +2688,7 @@ func MergeJSON(x1, x2 []byte, orderBy func(output map[string]any) any) ([]byte, 
 }
 </pre>
 		
-		<pre class="file" id="file18" style="display: none">package util
+		<pre class="file" id="file19" style="display: none">package util
 
 // Keys returns the keys of the map m. The keys will be an indeterminate order.
 func Keys[M ~map[K]V, K comparable, V any](input M) []K <span class="cov0" title="0">{
@@ -2700,7 +2718,7 @@ func Cast[M ~map[K]V, K comparable, V any](input M) map[K]any <span class="cov0"
 }
 </pre>
 		
-		<pre class="file" id="file19" style="display: none">package etl
+		<pre class="file" id="file20" style="display: none">package etl
 
 import (
         "fmt"
@@ -2841,7 +2859,7 @@ func newTargetToLoad(dbConn string) (Load, error) <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file20" style="display: none">package extract
+		<pre class="file" id="file21" style="display: none">package extract
 
 import (
         "database/sql"
@@ -2982,7 +3000,7 @@ func mapRowToRawRecord(row []any, fields []string, externalFidFields []string) (
 }
 </pre>
 		
-		<pre class="file" id="file21" style="display: none">package load
+		<pre class="file" id="file22" style="display: none">package load
 
 import (
         "context"
@@ -3109,6 +3127,18 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
                 return fmt.Errorf("error creating GIN index: %w", err)
         }</span>
 
+        // GIST indexes for bbox and geometry columns, to support search within a bounding box
+        <span class="cov8" title="1">geometryIndex := fmt.Sprintf(`create index if not exists geometry_idx on %[1]s using gist(geometry);`, index)
+        _, err = p.db.Exec(p.ctx, geometryIndex)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating GIST index: %w", err)
+        }</span>
+        <span class="cov8" title="1">bboxIndex := fmt.Sprintf(`create index if not exists bbox_idx on %[1]s using gist(bbox);`, index)
+        _, err = p.db.Exec(p.ctx, bboxIndex)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating GIST index: %w", err)
+        }</span>
+
         // create custom collation to correctly handle "numbers in strings" when sorting results
         // see https://www.postgresql.org/docs/12/collation.html#id-1.6.10.4.5.7.5
         <span class="cov8" title="1">collation := fmt.Sprintf(`create collation if not exists custom_numeric (provider = icu, locale = '%s-u-kn-true');`, lang.String())
@@ -3128,13 +3158,12 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
 }
 </pre>
 		
-		<pre class="file" id="file22" style="display: none">package transform
+		<pre class="file" id="file23" style="display: none">package transform
 
 import (
         "bytes"
         "errors"
         "fmt"
-        "math"
         "slices"
         "strconv"
         "strings"
@@ -3142,6 +3171,7 @@ import (
 
         "github.com/PDOK/gomagpie/config"
         "github.com/PDOK/gomagpie/internal/engine"
+        "github.com/PDOK/gomagpie/internal/engine/util"
         "github.com/google/uuid"
         "github.com/twpayne/go-geom"
 )
@@ -3246,18 +3276,11 @@ func (r RawRecord) transformBbox() (*geom.Polygon, error) <span class="cov8" tit
         if strings.EqualFold(r.GeometryType, "POINT") </span><span class="cov8" title="1">{
                 return nil, nil // No bbox for point geometries
         }</span>
-        <span class="cov0" title="0">if surfaceArea(r.Bbox) &lt;= 0 </span><span class="cov0" title="0">{
+        <span class="cov0" title="0">if util.SurfaceArea(r.Bbox) &lt;= 0 </span><span class="cov0" title="0">{
                 return nil, errors.New("bbox area must be greater than zero")
         }</span>
         <span class="cov0" title="0">return r.Bbox.Polygon().SetSRID(WGS84), nil</span>
 }
-
-// Copied from https://github.com/PDOK/gokoala/blob/070ec77b2249553959330ff8029bfdf48d7e5d86/internal/ogc/features/url.go#L264
-func surfaceArea(bbox *geom.Bounds) float64 <span class="cov0" title="0">{
-        // Use the same logic as bbox.Area() in https://github.com/go-spatial/geom to calculate surface area.
-        // The bounds.Area() in github.com/twpayne/go-geom behaves differently and is not what we're looking for.
-        return math.Abs((bbox.Max(1) - bbox.Min(1)) * (bbox.Max(0) - bbox.Min(0)))
-}</span>
 
 func slicesToStringMap(keys []string, values []any) (map[string]string, error) <span class="cov8" title="1">{
         if len(keys) != len(values) </span><span class="cov0" title="0">{
@@ -3290,7 +3313,7 @@ func generateExternalFid(collectionID string, externalFid *config.ExternalFid, e
 }
 </pre>
 		
-		<pre class="file" id="file23" style="display: none">package core
+		<pre class="file" id="file24" style="display: none">package core
 
 import (
         "net/http"
@@ -3387,7 +3410,7 @@ func (c *CommonCore) Conformance() http.HandlerFunc <span class="cov8" title="1"
 }
 </pre>
 		
-		<pre class="file" id="file24" style="display: none">package geospatial
+		<pre class="file" id="file25" style="display: none">package geospatial
 
 import (
         "net/http"
@@ -3438,7 +3461,7 @@ func (c *Collections) Collections() http.HandlerFunc <span class="cov8" title="1
 }
 </pre>
 		
-		<pre class="file" id="file25" style="display: none">package ogc
+		<pre class="file" id="file26" style="display: none">package ogc
 
 import (
         "github.com/PDOK/gomagpie/internal/engine"
@@ -3457,7 +3480,7 @@ func SetupBuildingBlocks(engine *engine.Engine, _ string) <span class="cov8" tit
 }
 </pre>
 		
-		<pre class="file" id="file26" style="display: none">package postgres
+		<pre class="file" id="file27" style="display: none">package postgres
 
 import (
         "context"
@@ -3469,6 +3492,7 @@ import (
         "github.com/jackc/pgx/v5/pgxpool"
         "github.com/twpayne/go-geom"
         "github.com/twpayne/go-geom/encoding/geojson"
+        "github.com/twpayne/go-geom/encoding/wkt"
         pgxgeom "github.com/twpayne/pgx-geom"
 
         "time"
@@ -3521,22 +3545,23 @@ func (p *Postgres) Close() <span class="cov0" title="0">{
 }</span>
 
 func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQuery d.SearchQuery,
-        collections d.CollectionsWithParams, srid d.SRID, limit int) (*d.FeatureCollection, error) <span class="cov8" title="1">{
+        collections d.CollectionsWithParams, srid d.SRID, bbox *geom.Bounds, bboxSRID d.SRID, limit int) (*d.FeatureCollection, error) <span class="cov8" title="1">{
 
         queryCtx, cancel := context.WithTimeout(ctx, p.queryTimeout)
         defer cancel()
 
-        sql := makeSQL(p.searchIndex, srid)
+        bboxFilter, bboxQueryArgs, err := parseBbox(bbox, bboxSRID)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">sql := makeSQL(p.searchIndex, srid, bboxFilter)
         wildcardQuery := searchQuery.ToWildcardQuery()
         exactMatchQuery := searchQuery.ToExactMatchQuery()
         names, versions, relevance := collections.NamesAndVersionsAndRelevance()
         log.Printf("\nSEARCH QUERY (wildcard): %s\n", wildcardQuery)
 
         // Execute search query
-        rows, err := p.db.Query(
-                queryCtx,
-                sql,
-                limit,
+        queryArgs := append([]any{limit,
                 wildcardQuery,
                 exactMatchQuery,
                 names,
@@ -3546,8 +3571,8 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQu
                 p.exactMatchMultiplier,
                 p.primarySuggestMultiplier,
                 p.rankThreshold,
-                p.preRankLimit,
-        )
+                p.preRankLimit}, bboxQueryArgs...)
+        rows, err := p.db.Query(queryCtx, sql, queryArgs...)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("query '%s' failed: %w", sql, err)
         }</span>
@@ -3558,7 +3583,7 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQu
 }
 
 //nolint:funlen
-func makeSQL(index string, srid d.SRID) string <span class="cov8" title="1">{
+func makeSQL(index string, srid d.SRID, bboxFilter string) string <span class="cov8" title="1">{
         // language=postgresql
         return fmt.Sprintf(`
         WITH query_wildcard AS (
@@ -3599,6 +3624,7 @@ func makeSQL(index string, srid d.SRID) string <span class="cov8" title="1">{
                                 -- make a virtual table by creating tuples from the provided arrays.
                                 SELECT * FROM unnest($4::text[], $5::int[])
                         )
+                %[3]s -- bounding box intersect filter
         ),
         results_count AS (
             SELECT
@@ -3671,8 +3697,31 @@ func makeSQL(index string, srid d.SRID) string <span class="cov8" title="1">{
         ORDER BY -- use same "order by" clause everywhere
             rn.rank DESC,
             rn.display_name COLLATE "custom_numeric" ASC
-        LIMIT $1`, index, srid) // don't add user input here, use $X params for user input!
+        LIMIT $1`, index, srid, bboxFilter) // don't add user input here, use $X params for user input!
 }</span>
+
+func parseBbox(bbox *geom.Bounds, bboxSRID d.SRID) (string, []any, error) <span class="cov8" title="1">{
+        var bboxFilter, bboxWkt string
+        var bboxQueryArgs []any
+        var err error
+        if bbox != nil </span><span class="cov8" title="1">{
+                if bboxSRID != d.WGS84SRIDPostgis </span><span class="cov8" title="1">{
+                        bboxFilter = `AND
+                                (st_intersects(st_transform(r.geometry, $13::int), st_geomfromtext($12::text, $13::int)) OR st_intersects(st_transform(r.bbox, $13::int), st_geomfromtext($12::text, $13::int)))
+                        `
+                }</span> else<span class="cov8" title="1"> {
+                        bboxFilter = `AND
+                                (st_intersects(r.geometry, st_geomfromtext($12::text, $13::int)) OR st_intersects(r.bbox, st_geomfromtext($12::text, $13::int)))
+                        `
+                }</span>
+                <span class="cov8" title="1">bboxWkt, err = wkt.Marshal(bbox.Polygon())
+                if err != nil </span><span class="cov0" title="0">{
+                        return "", []any{}, err
+                }</span>
+                <span class="cov8" title="1">bboxQueryArgs = append(bboxQueryArgs, bboxWkt, bboxSRID)</span>
+        }
+        <span class="cov8" title="1">return bboxFilter, bboxQueryArgs, err</span>
+}
 
 func mapRowsToFeatures(queryCtx context.Context, rows pgx.Rows) (*d.FeatureCollection, error) <span class="cov8" title="1">{
         fc := d.FeatureCollection{Features: make([]*d.Feature, 0)}
@@ -3737,7 +3786,7 @@ func encodeBBox(bbox geom.T) (*[]float64, error) <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file27" style="display: none">package domain
+		<pre class="file" id="file28" style="display: none">package domain
 
 import (
         "github.com/twpayne/go-geom/encoding/geojson"
@@ -3793,7 +3842,7 @@ type Link struct {
 }
 </pre>
 		
-		<pre class="file" id="file28" style="display: none">package domain
+		<pre class="file" id="file29" style="display: none">package domain
 
 import (
         "slices"
@@ -3906,7 +3955,7 @@ func (cp CollectionsWithParams) NamesAndVersionsAndRelevance() (names []string, 
 }
 </pre>
 		
-		<pre class="file" id="file29" style="display: none">package search
+		<pre class="file" id="file30" style="display: none">package search
 
 import (
         "context"
@@ -3929,7 +3978,7 @@ func handleQueryError(w http.ResponseWriter, err error) <span class="cov0" title
 }
 </pre>
 		
-		<pre class="file" id="file30" style="display: none">package search
+		<pre class="file" id="file31" style="display: none">package search
 
 import (
         "bytes"
@@ -4050,7 +4099,7 @@ func handleJSONEncodingFailure(err error, w http.ResponseWriter) <span class="co
 }</span>
 </pre>
 		
-		<pre class="file" id="file31" style="display: none">package search
+		<pre class="file" id="file32" style="display: none">package search
 
 import (
         "fmt"
@@ -4110,7 +4159,7 @@ func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
                         engine.RenderProblem(engine.ProblemBadRequest, w, err.Error())
                         return
                 }</span>
-                <span class="cov8" title="1">collections, searchTerms, outputSRID, limit, err := parseQueryParams(r.URL.Query())
+                <span class="cov8" title="1">collections, searchTerms, outputSRID, bbox, bboxSRID, limit, err := parseQueryParams(r.URL.Query())
                 if err != nil </span><span class="cov8" title="1">{
                         engine.RenderProblem(engine.ProblemBadRequest, w, err.Error())
                         return
@@ -4124,7 +4173,7 @@ func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
                 }</span>
 
                 // Perform actual search
-                <span class="cov8" title="1">fc, err := s.datasource.SearchFeaturesAcrossCollections(r.Context(), *searchQuery, collections, outputSRID, limit)
+                <span class="cov8" title="1">fc, err := s.datasource.SearchFeaturesAcrossCollections(r.Context(), *searchQuery, collections, outputSRID, bbox, bboxSRID, limit)
                 if err != nil </span><span class="cov0" title="0">{
                         handleQueryError(w, err)
                         return
@@ -4202,7 +4251,7 @@ func newDatasource(e *engine.Engine, dbConn string, searchIndex string, rankNorm
 }
 </pre>
 		
-		<pre class="file" id="file32" style="display: none">package search
+		<pre class="file" id="file33" style="display: none">package search
 
 import (
         "context"
@@ -4449,7 +4498,7 @@ func assertSynonymLength(syn string) error <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file33" style="display: none">package search
+		<pre class="file" id="file34" style="display: none">package search
 
 import (
         "errors"
@@ -4460,13 +4509,17 @@ import (
         "strings"
 
         "github.com/PDOK/gomagpie/internal/engine"
+        "github.com/PDOK/gomagpie/internal/engine/util"
         d "github.com/PDOK/gomagpie/internal/search/domain"
+        "github.com/twpayne/go-geom"
 )
 
 const (
-        queryParam = "q"
-        limitParam = "limit"
-        crsParam   = "crs"
+        queryParam   = "q"
+        limitParam   = "limit"
+        crsParam     = "crs"
+        bboxParam    = "bbox"
+        bboxCrsParam = "bbox-crs"
 
         limitDefault = 10
         limitMax     = 50
@@ -4479,7 +4532,7 @@ var (
         searchOperatorsRegex = regexp.MustCompile(`&amp;|\||!|&lt;-&gt;`)
 )
 
-func parseQueryParams(query url.Values) (collections d.CollectionsWithParams, searchTerms string, outputSRID d.SRID, limit int, err error) <span class="cov8" title="1">{
+func parseQueryParams(query url.Values) (collections d.CollectionsWithParams, searchTerms string, outputSRID d.SRID, bbox *geom.Bounds, bboxSRID d.SRID, limit int, err error) <span class="cov8" title="1">{
         err = validateNoUnknownParams(query)
         if err != nil </span><span class="cov8" title="1">{
                 return
@@ -4488,7 +4541,9 @@ func parseQueryParams(query url.Values) (collections d.CollectionsWithParams, se
         collections, collErr := parseCollections(query)
         outputSRID, outputSRIDErr := parseCrsToPostgisSRID(query, crsParam)
         limit, limitErr := parseLimit(query)
-        err = errors.Join(collErr, searchTermErr, limitErr, outputSRIDErr)
+        bbox, bboxSRID, bboxErr := parseBbox(query)
+
+        err = errors.Join(collErr, searchTermErr, limitErr, outputSRIDErr, bboxErr)
         return</span>
 }
 
@@ -4539,6 +4594,8 @@ func validateNoUnknownParams(query url.Values) error <span class="cov8" title="1
         copyParams.Del(queryParam)
         copyParams.Del(limitParam)
         copyParams.Del(crsParam)
+        copyParams.Del(bboxParam)
+        copyParams.Del(bboxCrsParam)
         for key := range query </span><span class="cov8" title="1">{
                 if deepObjectParamRegex.MatchString(key) </span><span class="cov8" title="1">{
                         copyParams.Del(key)
@@ -4601,6 +4658,36 @@ func parseLimit(params url.Values) (int, error) <span class="cov8" title="1">{
                 err = errors.New("limit can't be negative")
         }</span>
         <span class="cov8" title="1">return limit, err</span>
+}
+
+func parseBbox(params url.Values) (*geom.Bounds, d.SRID, error) <span class="cov8" title="1">{
+        bboxSRID, err := parseCrsToPostgisSRID(params, bboxCrsParam)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, d.UndefinedSRID, err
+        }</span>
+
+        <span class="cov8" title="1">if params.Get(bboxParam) == "" </span><span class="cov8" title="1">{
+                return nil, d.UndefinedSRID, nil
+        }</span>
+        <span class="cov8" title="1">bboxValues := strings.Split(params.Get(bboxParam), ",")
+        if len(bboxValues) != 4 </span><span class="cov0" title="0">{
+                return nil, bboxSRID, errors.New("bbox should contain exactly 4 values " +
+                        "separated by commas: minx,miny,maxx,maxy")
+        }</span>
+
+        <span class="cov8" title="1">bboxFloats := make([]float64, len(bboxValues))
+        for i, v := range bboxValues </span><span class="cov8" title="1">{
+                bboxFloats[i], err = strconv.ParseFloat(v, 64)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, bboxSRID, fmt.Errorf("failed to parse value %s in bbox, error: %w", v, err)
+                }</span>
+        }
+
+        <span class="cov8" title="1">bbox := geom.NewBounds(geom.XY).Set(bboxFloats...)
+        if util.SurfaceArea(bbox) &lt;= 0 </span><span class="cov0" title="0">{
+                return nil, bboxSRID, errors.New("bbox has no surface area")
+        }</span>
+        <span class="cov8" title="1">return bbox, bboxSRID, nil</span>
 }
 </pre>
 		
