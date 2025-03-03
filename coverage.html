@@ -249,6 +249,13 @@ var (
                         Required: false,
                         EnvVars:  []string{strcase.ToScreamingSnake(enableCorsFlag)},
                 },
+                sridFlag: &amp;cli.IntFlag{
+                        Name:     sridFlag,
+                        EnvVars:  []string{strcase.ToScreamingSnake(sridFlag)},
+                        Usage:    "SRID search-index bbox column, e.g. 28992 (RD) or 4326 (WSG84). The source geopackage its bbox should be in the same SRID.",
+                        Required: false,
+                        Value:    28992,
+                },
         }
 
         commonDBFlags = map[string]cli.Flag{
@@ -310,6 +317,7 @@ func main() <span class="cov0" title="0">{
                                 serviceFlags[configFileFlag],
                                 serviceFlags[enableTrailingSlashFlag],
                                 serviceFlags[enableCorsFlag],
+                                serviceFlags[sridFlag],
                                 commonDBFlags[dbHostFlag],
                                 commonDBFlags[dbPortFlag],
                                 commonDBFlags[dbNameFlag],
@@ -394,6 +402,7 @@ func main() <span class="cov0" title="0">{
                                         engine,
                                         dbConn,
                                         c.String(searchIndexFlag),
+                                        c.Int(sridFlag),
                                         c.Path(rewritesFileFlag),
                                         c.Path(synonymsFileFlag),
                                         c.Int(rankNormalization),
@@ -426,13 +435,7 @@ func main() <span class="cov0" title="0">{
                                         Required: false,
                                         Value:    "search_index",
                                 },
-                                &amp;cli.PathFlag{
-                                        Name:     sridFlag,
-                                        EnvVars:  []string{strcase.ToScreamingSnake(sridFlag)},
-                                        Usage:    "SRID search-index bbox column, e.g. 28992 (RD) or 4326 (WSG84). The source geopackage its bbox should be in the same SRID.",
-                                        Required: false,
-                                        Value:    "28992",
-                                },
+                                serviceFlags[sridFlag],
                                 &amp;cli.StringFlag{
                                         Name:     languageFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(languageFlag)},
@@ -3508,8 +3511,9 @@ type Postgres struct {
         db  *pgxpool.Pool
         ctx context.Context
 
-        queryTimeout time.Duration
-        searchIndex  string
+        queryTimeout    time.Duration
+        searchIndex     string
+        searchIndexSrid d.SRID
 
         rankNormalization        int
         exactMatchMultiplier     float64
@@ -3518,7 +3522,7 @@ type Postgres struct {
         preRankLimitMultiplier   int
 }
 
-func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) (*Postgres, error) <span class="cov8" title="1">{
+func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, searchIndexSrid d.SRID, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) (*Postgres, error) <span class="cov8" title="1">{
         ctx := context.Background()
         config, err := pgxpool.ParseConfig(dbConn)
         if err != nil </span><span class="cov0" title="0">{
@@ -3538,6 +3542,7 @@ func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, 
                 ctx,
                 queryTimeout,
                 searchIndex,
+                searchIndexSrid,
                 rankNormalization,
                 exactMatchMultiplier,
                 primarySuggestMultiplier,
@@ -3556,7 +3561,7 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQu
         queryCtx, cancel := context.WithTimeout(ctx, p.queryTimeout)
         defer cancel()
 
-        bboxFilter, bboxQueryArgs, err := parseBbox(bbox, bboxSRID)
+        bboxFilter, bboxQueryArgs, err := parseBbox(bbox, bboxSRID, p.searchIndexSrid)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
@@ -3703,14 +3708,14 @@ func makeSQL(index string, srid d.SRID, bboxFilter string) string <span class="c
         LIMIT $1`, index, srid, bboxFilter) // don't add user input here, use $X params for user input!
 }</span>
 
-func parseBbox(bbox *geom.Bounds, bboxSRID d.SRID) (string, []any, error) <span class="cov8" title="1">{
+func parseBbox(bbox *geom.Bounds, bboxSRID d.SRID, searchIndexSRID d.SRID) (string, []any, error) <span class="cov8" title="1">{
         var bboxFilter, bboxWkt string
         var bboxQueryArgs []any
         var err error
         if bbox != nil </span><span class="cov8" title="1">{
-                bboxFilter = `AND
-                        (st_intersects(st_transform(r.geometry, $13::int), st_geomfromtext($12::text, $13::int)) OR st_intersects(st_transform(r.bbox, $13::int), st_geomfromtext($12::text, $13::int)))
-                `
+                bboxFilter = fmt.Sprintf(`AND
+                        (st_intersects(r.geometry, st_transform(st_geomfromtext($12::text, $13::int), %[1]d)) OR st_intersects(r.bbox, st_transform(st_geomfromtext($12::text, $13::int), %[1]d)))
+                `, searchIndexSRID)
                 bboxWkt, err = wkt.Marshal(bbox.Polygon())
                 if err != nil </span><span class="cov0" title="0">{
                         return "", []any{}, err
@@ -4124,7 +4129,7 @@ type Search struct {
         json           *jsonFeatures
 }
 
-func NewSearch(e *engine.Engine, dbConn string, searchIndex string, rewritesFile string, synonymsFile string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) (*Search, error) <span class="cov8" title="1">{
+func NewSearch(e *engine.Engine, dbConn string, searchIndex string, searchIndexSrid int, rewritesFile string, synonymsFile string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) (*Search, error) <span class="cov8" title="1">{
         queryExpansion, err := NewQueryExpansion(rewritesFile, synonymsFile)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
@@ -4135,6 +4140,7 @@ func NewSearch(e *engine.Engine, dbConn string, searchIndex string, rewritesFile
                         e,
                         dbConn,
                         searchIndex,
+                        searchIndexSrid,
                         rankNormalization,
                         exactMatchMultiplier,
                         primarySuggestMultiplier,
@@ -4234,11 +4240,12 @@ func (s *Search) enrichFeaturesWithHref(fc *domain.FeatureCollection, outputCRS 
         <span class="cov8" title="1">return nil</span>
 }
 
-func newDatasource(e *engine.Engine, dbConn string, searchIndex string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) ds.Datasource <span class="cov8" title="1">{
+func newDatasource(e *engine.Engine, dbConn string, searchIndex string, searchIndexSrid int, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) ds.Datasource <span class="cov8" title="1">{
         datasource, err := postgres.NewPostgres(
                 dbConn,
                 timeout,
                 searchIndex,
+                domain.SRID(searchIndexSrid),
                 rankNormalization,
                 exactMatchMultiplier,
                 primarySuggestMultiplier,
