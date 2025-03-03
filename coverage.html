@@ -109,7 +109,7 @@
 				
 				<option value="file26">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (78.8%)</option>
+				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (78.1%)</option>
 				
 				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
@@ -119,11 +119,11 @@
 				
 				<option value="file31">github.com/PDOK/gomagpie/internal/search/json.go (61.3%)</option>
 				
-				<option value="file32">github.com/PDOK/gomagpie/internal/search/main.go (75.5%)</option>
+				<option value="file32">github.com/PDOK/gomagpie/internal/search/main.go (76.4%)</option>
 				
 				<option value="file33">github.com/PDOK/gomagpie/internal/search/query_expansion.go (92.2%)</option>
 				
-				<option value="file34">github.com/PDOK/gomagpie/internal/search/url.go (87.2%)</option>
+				<option value="file34">github.com/PDOK/gomagpie/internal/search/url.go (87.4%)</option>
 				
 				</select>
 			</div>
@@ -177,6 +177,7 @@ const (
         dbSslModeFlag            = "db-ssl-mode"
         dbUsernameFlag           = "db-username"
         searchIndexFlag          = "search-index"
+        sridFlag                 = "srid"
         fileFlag                 = "file"
         featureTableFlag         = "feature-table"
         featureTableFidFlag      = "fid"
@@ -425,6 +426,13 @@ func main() <span class="cov0" title="0">{
                                         Required: false,
                                         Value:    "search_index",
                                 },
+                                &amp;cli.PathFlag{
+                                        Name:     sridFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(sridFlag)},
+                                        Usage:    "SRID search-index bbox column, e.g. 28992 (RD) or 4326 (WSG84). The source geopackage its bbox should be in the same SRID.",
+                                        Required: false,
+                                        Value:    "28992",
+                                },
                                 &amp;cli.StringFlag{
                                         Name:     languageFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(languageFlag)},
@@ -439,7 +447,7 @@ func main() <span class="cov0" title="0">{
                                 if err != nil </span><span class="cov0" title="0">{
                                         return err
                                 }</span>
-                                <span class="cov0" title="0">return etl.CreateSearchIndex(dbConn, c.String(searchIndexFlag), lang)</span>
+                                <span class="cov0" title="0">return etl.CreateSearchIndex(dbConn, c.String(searchIndexFlag), c.Int(sridFlag), lang)</span>
                         },
                 },
                 {
@@ -2753,7 +2761,7 @@ type Transform interface {
 type Load interface {
 
         // Init the target database by creating an empty search index
-        Init(index string, lang language.Tag) error
+        Init(index string, srid int, lang language.Tag) error
 
         // Load records into search index
         Load(records []t.SearchIndexRecord, index string) (int64, error)
@@ -2766,13 +2774,13 @@ type Load interface {
 }
 
 // CreateSearchIndex creates empty search index in target database
-func CreateSearchIndex(dbConn string, searchIndex string, lang language.Tag) error <span class="cov8" title="1">{
+func CreateSearchIndex(dbConn string, searchIndex string, srid int, lang language.Tag) error <span class="cov8" title="1">{
         db, err := newTargetToLoad(dbConn)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
         <span class="cov8" title="1">defer db.Close()
-        return db.Init(searchIndex, lang)</span>
+        return db.Init(searchIndex, srid, lang)</span>
 }
 
 // ImportFile import source data into target search index using extract-transform-load principle
@@ -3062,7 +3070,7 @@ func (p *Postgres) Optimize() error <span class="cov8" title="1">{
 //
 // Since not all DDL in Postgres support the "if not exists" syntax we use a bit
 // of pl/pgsql to make it idempotent.
-func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8" title="1">{
+func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span class="cov8" title="1">{
 
         geometryType := `
                 do $$ begin
@@ -3114,7 +3122,7 @@ func (p *Postgres) Init(index string, lang language.Tag) error <span class="cov8
                 geometry            geometry(point, %[2]d)   null,
             ts                  tsvector                 generated always as (to_tsvector('custom_dict', suggest)) stored,
                 primary key (id, collection_id, collection_version)
-        ) -- partition by list(collection_id);`, index, t.WGS84) // TODO partitioning comes later
+        ) -- partition by list(collection_id);`, index, srid) // TODO partitioning comes later
         _, err = p.db.Exec(p.ctx, searchIndexTable)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating search index table: %w", err)
@@ -3176,8 +3184,6 @@ import (
         "github.com/twpayne/go-geom"
 )
 
-const WGS84 = 4326
-
 type RawRecord struct {
         FeatureID         int64
         FieldValues       []any
@@ -3231,7 +3237,7 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
                         return nil, err
                 }</span>
 
-                <span class="cov8" title="1">geometry := r.Geometry.SetSRID(WGS84)
+                <span class="cov8" title="1">geometry := r.Geometry
 
                 externalFid, err := generateExternalFid(collection.ID, collection.Search.ETL.ExternalFid, r.ExternalFidValues)
                 if err != nil </span><span class="cov0" title="0">{
@@ -3279,7 +3285,7 @@ func (r RawRecord) transformBbox() (*geom.Polygon, error) <span class="cov8" tit
         <span class="cov0" title="0">if util.SurfaceArea(r.Bbox) &lt;= 0 </span><span class="cov0" title="0">{
                 return nil, errors.New("bbox area must be greater than zero")
         }</span>
-        <span class="cov0" title="0">return r.Bbox.Polygon().SetSRID(WGS84), nil</span>
+        <span class="cov0" title="0">return r.Bbox.Polygon(), nil</span>
 }
 
 func slicesToStringMap(keys []string, values []any) (map[string]string, error) <span class="cov8" title="1">{
@@ -3705,16 +3711,10 @@ func parseBbox(bbox *geom.Bounds, bboxSRID d.SRID) (string, []any, error) <span 
         var bboxQueryArgs []any
         var err error
         if bbox != nil </span><span class="cov8" title="1">{
-                if bboxSRID != d.WGS84SRIDPostgis </span><span class="cov8" title="1">{
-                        bboxFilter = `AND
-                                (st_intersects(st_transform(r.geometry, $13::int), st_geomfromtext($12::text, $13::int)) OR st_intersects(st_transform(r.bbox, $13::int), st_geomfromtext($12::text, $13::int)))
-                        `
-                }</span> else<span class="cov8" title="1"> {
-                        bboxFilter = `AND
-                                (st_intersects(r.geometry, st_geomfromtext($12::text, $13::int)) OR st_intersects(r.bbox, st_geomfromtext($12::text, $13::int)))
-                        `
-                }</span>
-                <span class="cov8" title="1">bboxWkt, err = wkt.Marshal(bbox.Polygon())
+                bboxFilter = `AND
+                        (st_intersects(st_transform(r.geometry, $13::int), st_geomfromtext($12::text, $13::int)) OR st_intersects(st_transform(r.bbox, $13::int), st_geomfromtext($12::text, $13::int)))
+                `
+                bboxWkt, err = wkt.Marshal(bbox.Polygon())
                 if err != nil </span><span class="cov0" title="0">{
                         return "", []any{}, err
                 }</span>
@@ -4159,7 +4159,7 @@ func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
                         engine.RenderProblem(engine.ProblemBadRequest, w, err.Error())
                         return
                 }</span>
-                <span class="cov8" title="1">collections, searchTerms, outputSRID, bbox, bboxSRID, limit, err := parseQueryParams(r.URL.Query())
+                <span class="cov8" title="1">collections, searchTerms, outputSRID, outputCRS, bbox, bboxSRID, limit, err := parseQueryParams(r.URL.Query())
                 if err != nil </span><span class="cov8" title="1">{
                         engine.RenderProblem(engine.ProblemBadRequest, w, err.Error())
                         return
@@ -4178,7 +4178,7 @@ func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
                         handleQueryError(w, err)
                         return
                 }</span>
-                <span class="cov8" title="1">if err = s.enrichFeaturesWithHref(fc); err != nil </span><span class="cov0" title="0">{
+                <span class="cov8" title="1">if err = s.enrichFeaturesWithHref(fc, outputCRS); err != nil </span><span class="cov0" title="0">{
                         engine.RenderProblem(engine.ProblemServerError, w, err.Error())
                         return
                 }</span>
@@ -4195,7 +4195,8 @@ func (s *Search) Search() http.HandlerFunc <span class="cov8" title="1">{
         }
 }
 
-func (s *Search) enrichFeaturesWithHref(fc *domain.FeatureCollection) error <span class="cov8" title="1">{
+//nolint:nestif
+func (s *Search) enrichFeaturesWithHref(fc *domain.FeatureCollection, outputCRS string) error <span class="cov8" title="1">{
         for _, feat := range fc.Features </span><span class="cov8" title="1">{
                 collectionID, ok := feat.Properties[domain.PropCollectionID]
                 if !ok || collectionID == "" </span><span class="cov0" title="0">{
@@ -4215,8 +4216,12 @@ func (s *Search) enrichFeaturesWithHref(fc *domain.FeatureCollection) error <spa
                                         }</span>
                                         <span class="cov8" title="1">href += "?f=json"
 
+                                        if outputCRS != "" </span><span class="cov8" title="1">{
+                                                href += "&amp;crs=" + outputCRS
+                                        }</span>
+
                                         // add href to feature both in GeoJSON properties (for broad compatibility and in line with OGC API Features part 5) and as a Link.
-                                        feat.Properties[domain.PropHref] = href
+                                        <span class="cov8" title="1">feat.Properties[domain.PropHref] = href
                                         feat.Links = []domain.Link{
                                                 {
                                                         Rel:   "canonical",
@@ -4532,7 +4537,7 @@ var (
         searchOperatorsRegex = regexp.MustCompile(`&amp;|\||!|&lt;-&gt;`)
 )
 
-func parseQueryParams(query url.Values) (collections d.CollectionsWithParams, searchTerms string, outputSRID d.SRID, bbox *geom.Bounds, bboxSRID d.SRID, limit int, err error) <span class="cov8" title="1">{
+func parseQueryParams(query url.Values) (collections d.CollectionsWithParams, searchTerms string, outputSRID d.SRID, outputCRS string, bbox *geom.Bounds, bboxSRID d.SRID, limit int, err error) <span class="cov8" title="1">{
         err = validateNoUnknownParams(query)
         if err != nil </span><span class="cov8" title="1">{
                 return
@@ -4540,6 +4545,7 @@ func parseQueryParams(query url.Values) (collections d.CollectionsWithParams, se
         <span class="cov8" title="1">searchTerms, searchTermErr := parseSearchTerms(query)
         collections, collErr := parseCollections(query)
         outputSRID, outputSRIDErr := parseCrsToPostgisSRID(query, crsParam)
+        outputCRS = query.Get(crsParam)
         limit, limitErr := parseLimit(query)
         bbox, bboxSRID, bboxErr := parseBbox(query)
 
