@@ -101,7 +101,7 @@
 				
 				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.4%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (78.9%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (82.5%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -109,7 +109,7 @@
 				
 				<option value="file26">github.com/PDOK/gomagpie/internal/ogc/setup.go (100.0%)</option>
 				
-				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (78.1%)</option>
+				<option value="file27">github.com/PDOK/gomagpie/internal/search/datasources/postgres/postgres.go (76.6%)</option>
 				
 				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
@@ -123,7 +123,7 @@
 				
 				<option value="file33">github.com/PDOK/gomagpie/internal/search/query_expansion.go (92.2%)</option>
 				
-				<option value="file34">github.com/PDOK/gomagpie/internal/search/url.go (87.4%)</option>
+				<option value="file34">github.com/PDOK/gomagpie/internal/search/url.go (77.9%)</option>
 				
 				</select>
 			</div>
@@ -3287,10 +3287,10 @@ func (r RawRecord) transformBbox() (*geom.Polygon, error) <span class="cov8" tit
         if strings.EqualFold(r.GeometryType, "POINT") </span><span class="cov8" title="1">{
                 return nil, nil // No bbox for point geometries
         }</span>
-        <span class="cov0" title="0">if util.SurfaceArea(r.Bbox) &lt;= 0 </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if util.SurfaceArea(r.Bbox) &lt;= 0 </span><span class="cov0" title="0">{
                 return nil, errors.New("bbox area must be greater than zero")
         }</span>
-        <span class="cov0" title="0">return r.Bbox.Polygon(), nil</span>
+        <span class="cov8" title="1">return r.Bbox.Polygon(), nil</span>
 }
 
 func slicesToStringMap(keys []string, values []any) (map[string]string, error) <span class="cov8" title="1">{
@@ -3714,7 +3714,7 @@ func parseBbox(bbox *geom.Bounds, bboxSRID d.SRID, searchIndexSRID d.SRID) (stri
         var bboxFilter, bboxWkt string
         var bboxQueryArgs []any
         var err error
-        if bbox != nil </span><span class="cov8" title="1">{
+        if bbox != nil </span><span class="cov0" title="0">{
                 bboxFilter = fmt.Sprintf(`AND
                         (st_intersects(r.geometry, st_transform(st_geomfromtext($12::text, $13::int), %[1]d)) OR st_intersects(r.bbox, st_transform(st_geomfromtext($12::text, $13::int), %[1]d)))
                 `, searchIndexSRID)
@@ -3722,7 +3722,7 @@ func parseBbox(bbox *geom.Bounds, bboxSRID d.SRID, searchIndexSRID d.SRID) (stri
                 if err != nil </span><span class="cov0" title="0">{
                         return "", []any{}, err
                 }</span>
-                <span class="cov8" title="1">bboxQueryArgs = append(bboxQueryArgs, bboxWkt, bboxSRID)</span>
+                <span class="cov0" title="0">bboxQueryArgs = append(bboxQueryArgs, bboxWkt, bboxSRID)</span>
         }
         <span class="cov8" title="1">return bboxFilter, bboxQueryArgs, err</span>
 }
@@ -3778,9 +3778,9 @@ func encodeBBox(bbox geom.T) (*[]float64, error) <span class="cov8" title="1">{
         if bbox == nil </span><span class="cov8" title="1">{
                 return nil, nil
         }</span>
-        <span class="cov0" title="0">b := bbox.Bounds()
+        <span class="cov8" title="1">b := bbox.Bounds()
         switch l := b.Layout(); l </span>{
-        case geom.XY, geom.XYM:<span class="cov0" title="0">
+        case geom.XY, geom.XYM:<span class="cov8" title="1">
                 return &amp;[]float64{b.Min(0), b.Min(1), b.Max(0), b.Max(1)}, nil</span>
         case geom.XYZ, geom.XYZM, geom.NoLayout:<span class="cov0" title="0">
                 return nil, fmt.Errorf("unsupported type: %d", rune(l))</span>
@@ -4681,25 +4681,25 @@ func parseBbox(params url.Values) (*geom.Bounds, d.SRID, error) <span class="cov
         <span class="cov8" title="1">if params.Get(bboxParam) == "" </span><span class="cov8" title="1">{
                 return nil, d.UndefinedSRID, nil
         }</span>
-        <span class="cov8" title="1">bboxValues := strings.Split(params.Get(bboxParam), ",")
+        <span class="cov0" title="0">bboxValues := strings.Split(params.Get(bboxParam), ",")
         if len(bboxValues) != 4 </span><span class="cov0" title="0">{
                 return nil, bboxSRID, errors.New("bbox should contain exactly 4 values " +
                         "separated by commas: minx,miny,maxx,maxy")
         }</span>
 
-        <span class="cov8" title="1">bboxFloats := make([]float64, len(bboxValues))
-        for i, v := range bboxValues </span><span class="cov8" title="1">{
+        <span class="cov0" title="0">bboxFloats := make([]float64, len(bboxValues))
+        for i, v := range bboxValues </span><span class="cov0" title="0">{
                 bboxFloats[i], err = strconv.ParseFloat(v, 64)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, bboxSRID, fmt.Errorf("failed to parse value %s in bbox, error: %w", v, err)
                 }</span>
         }
 
-        <span class="cov8" title="1">bbox := geom.NewBounds(geom.XY).Set(bboxFloats...)
+        <span class="cov0" title="0">bbox := geom.NewBounds(geom.XY).Set(bboxFloats...)
         if util.SurfaceArea(bbox) &lt;= 0 </span><span class="cov0" title="0">{
                 return nil, bboxSRID, errors.New("bbox has no surface area")
         }</span>
-        <span class="cov8" title="1">return bbox, bboxSRID, nil</span>
+        <span class="cov0" title="0">return bbox, bboxSRID, nil</span>
 }
 </pre>
 		
