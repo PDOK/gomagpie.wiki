@@ -101,7 +101,7 @@
 				
 				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.4%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (82.5%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -113,7 +113,7 @@
 				
 				<option value="file28">github.com/PDOK/gomagpie/internal/search/domain/geojson.go (100.0%)</option>
 				
-				<option value="file29">github.com/PDOK/gomagpie/internal/search/domain/search.go (92.7%)</option>
+				<option value="file29">github.com/PDOK/gomagpie/internal/search/domain/search.go (92.9%)</option>
 				
 				<option value="file30">github.com/PDOK/gomagpie/internal/search/error.go (0.0%)</option>
 				
@@ -191,6 +191,7 @@ const (
         primarySuggestMultiplier = "primary-suggest-multiplier"
         rankThreshold            = "rank-threshold"
         preRankLimitMultiplier   = "pre-rank-limit-multiplier"
+        synonymsExactMatch       = "synonyms-exact-match"
 )
 
 var (
@@ -377,6 +378,13 @@ func main() <span class="cov0" title="0">{
                                         Required: false,
                                         Value:    10,
                                 },
+                                &amp;cli.BoolFlag{
+                                        Name:     synonymsExactMatch,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(synonymsExactMatch)},
+                                        Usage:    "When true synonyms are taken into account during exact match calculation",
+                                        Required: false,
+                                        Value:    false,
+                                },
                         },
                         Action: func(c *cli.Context) error </span><span class="cov0" title="0">{
                                 log.Println(c.Command.Usage)
@@ -410,6 +418,7 @@ func main() <span class="cov0" title="0">{
                                         c.Float64(primarySuggestMultiplier),
                                         c.Int(rankThreshold),
                                         c.Int(preRankLimitMultiplier),
+                                        c.Bool(synonymsExactMatch),
                                 )
                                 if err != nil </span><span class="cov0" title="0">{
                                         return err
@@ -3209,10 +3218,14 @@ type SearchIndexRecord struct {
         Geometry          *geom.Point
 }
 
-type Transformer struct{}
+type Transformer struct {
+        parsedTemplates map[string]*template.Template
+}
 
 func NewTransformer() *Transformer <span class="cov8" title="1">{
-        return &amp;Transformer{}
+        return &amp;Transformer{
+                parsedTemplates: make(map[string]*template.Template),
+        }
 }</span>
 
 func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
@@ -3268,18 +3281,23 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
 }
 
 func (t Transformer) renderTemplate(templateFromConfig string, fieldValuesByName map[string]string) (string, error) <span class="cov8" title="1">{
-        parsedTemplate, err := template.New("").
-                Funcs(engine.GlobalTemplateFuncs).
-                Option("missingkey=zero").
-                Parse(templateFromConfig)
-        if err != nil </span><span class="cov0" title="0">{
-                return "", err
-        }</span>
+        parsedTemplate, ok := t.parsedTemplates[templateFromConfig]
+        if !ok </span><span class="cov8" title="1">{
+                newTemplate, err := template.New("").
+                        Funcs(engine.GlobalTemplateFuncs).
+                        Option("missingkey=zero").
+                        Parse(templateFromConfig)
+                if err != nil </span><span class="cov0" title="0">{
+                        return "", err
+                }</span>
+                <span class="cov8" title="1">t.parsedTemplates[templateFromConfig] = newTemplate
+                parsedTemplate = newTemplate</span>
+        }
         <span class="cov8" title="1">var b bytes.Buffer
-        if err = parsedTemplate.Execute(&amp;b, fieldValuesByName); err != nil </span><span class="cov0" title="0">{
+        if err := parsedTemplate.Execute(&amp;b, fieldValuesByName); err != nil </span><span class="cov0" title="0">{
                 return "", err
         }</span>
-        <span class="cov8" title="1">return strings.TrimSpace(b.String()), err</span>
+        <span class="cov8" title="1">return strings.TrimSpace(b.String()), nil</span>
 }
 
 func (r RawRecord) transformBbox() (*geom.Polygon, error) <span class="cov8" title="1">{
@@ -3521,9 +3539,13 @@ type Postgres struct {
         primarySuggestMultiplier float64
         rankThreshold            int
         preRankLimitMultiplier   int
+        synonymsExactMatch       bool
 }
 
-func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, searchIndexSrid d.SRID, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) (*Postgres, error) <span class="cov8" title="1">{
+func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, searchIndexSrid d.SRID,
+        rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int,
+        preRankLimitMultiplier int, synonymsExactMatch bool) (*Postgres, error) <span class="cov8" title="1">{
+
         ctx := context.Background()
         config, err := pgxpool.ParseConfig(dbConn)
         if err != nil </span><span class="cov0" title="0">{
@@ -3549,6 +3571,7 @@ func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, 
                 primarySuggestMultiplier,
                 rankThreshold,
                 preRankLimitMultiplier,
+                synonymsExactMatch,
         }, nil</span>
 }
 
@@ -3568,7 +3591,7 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQu
         }</span>
         <span class="cov8" title="1">sql := makeSQL(p.searchIndex, srid, bboxFilter)
         wildcardQuery := searchQuery.ToWildcardQuery()
-        exactMatchQuery := searchQuery.ToExactMatchQuery()
+        exactMatchQuery := searchQuery.ToExactMatchQuery(p.synonymsExactMatch)
         names, versions, relevance := collections.NamesAndVersionsAndRelevance()
         log.Printf("\nSEARCH QUERY (wildcard): %s\n", wildcardQuery)
 
@@ -3857,7 +3880,6 @@ const (
         VersionParam     = "version"
         RelevanceParam   = "relevance"
         DefaultRelevance = 0.5
-        Wildcard         = ":*"
 )
 
 // GeoJSON properties in search response
@@ -3883,36 +3905,37 @@ func NewSearchQuery(words []string, withoutSynonyms map[string]struct{}, withSyn
 }</span>
 
 func (q *SearchQuery) ToWildcardQuery() string <span class="cov8" title="1">{
-        return q.toString(true)
+        return q.toString(true, true)
 }</span>
 
-func (q *SearchQuery) ToExactMatchQuery() string <span class="cov8" title="1">{
-        return q.toString(false)
+func (q *SearchQuery) ToExactMatchQuery(useSynonyms bool) string <span class="cov8" title="1">{
+        return q.toString(false, useSynonyms)
 }</span>
 
-func (q *SearchQuery) toString(wildcard bool) string <span class="cov8" title="1">{
-        sb := &amp;strings.Builder{}
+func (q *SearchQuery) toString(useWildcard bool, useSynonyms bool) string <span class="cov8" title="1">{
+        wildcard := ""
+        if useWildcard </span><span class="cov8" title="1">{
+                wildcard = ":*"
+        }</span>
+
+        <span class="cov8" title="1">sb := &amp;strings.Builder{}
         for i, word := range q.words </span><span class="cov8" title="1">{
                 if i &gt; 0 </span><span class="cov8" title="1">{
                         sb.WriteString(" &amp; ")
                 }</span>
                 <span class="cov8" title="1">if _, ok := q.withoutSynonyms[word]; ok </span><span class="cov8" title="1">{
                         sb.WriteString(word)
-                        if wildcard </span><span class="cov8" title="1">{
-                                sb.WriteString(Wildcard)
-                        }</span>
-                } else<span class="cov8" title="1"> if synonyms, ok := q.withSynonyms[word]; ok </span><span class="cov8" title="1">{
+                        sb.WriteString(wildcard)
+                }</span> else<span class="cov8" title="1"> if synonyms, ok := q.withSynonyms[word]; ok </span><span class="cov8" title="1">{
                         slices.Sort(synonyms)
                         sb.WriteByte('(')
                         sb.WriteString(word)
-                        if wildcard </span><span class="cov8" title="1">{
-                                sb.WriteString(Wildcard)
-                        }</span>
-                        <span class="cov8" title="1">for _, synonym := range synonyms </span><span class="cov8" title="1">{
-                                sb.WriteString(" | ")
-                                sb.WriteString(synonym)
-                                if wildcard </span><span class="cov8" title="1">{
-                                        sb.WriteString(Wildcard)
+                        sb.WriteString(wildcard)
+                        if useSynonyms </span><span class="cov8" title="1">{
+                                for _, synonym := range synonyms </span><span class="cov8" title="1">{
+                                        sb.WriteString(" | ")
+                                        sb.WriteString(synonym)
+                                        sb.WriteString(wildcard)
                                 }</span>
                         }
                         <span class="cov8" title="1">sb.WriteByte(')')</span>
@@ -4130,7 +4153,10 @@ type Search struct {
         json           *jsonFeatures
 }
 
-func NewSearch(e *engine.Engine, dbConn string, searchIndex string, searchIndexSrid int, rewritesFile string, synonymsFile string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) (*Search, error) <span class="cov8" title="1">{
+func NewSearch(e *engine.Engine, dbConn string, searchIndex string, searchIndexSrid int, rewritesFile string,
+        synonymsFile string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64,
+        rankThreshold int, preRankLimitMultiplier int, synonymsExactMatch bool) (*Search, error) <span class="cov8" title="1">{
+
         queryExpansion, err := NewQueryExpansion(rewritesFile, synonymsFile)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
@@ -4147,6 +4173,7 @@ func NewSearch(e *engine.Engine, dbConn string, searchIndex string, searchIndexS
                         primarySuggestMultiplier,
                         rankThreshold,
                         preRankLimitMultiplier,
+                        synonymsExactMatch,
                 ),
                 json:           newJSONFeatures(e),
                 queryExpansion: queryExpansion,
@@ -4241,7 +4268,10 @@ func (s *Search) enrichFeaturesWithHref(fc *domain.FeatureCollection, outputCRS 
         <span class="cov8" title="1">return nil</span>
 }
 
-func newDatasource(e *engine.Engine, dbConn string, searchIndex string, searchIndexSrid int, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int, preRankLimitMultiplier int) ds.Datasource <span class="cov8" title="1">{
+func newDatasource(e *engine.Engine, dbConn string, searchIndex string, searchIndexSrid int, rankNormalization int,
+        exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int,
+        preRankLimitMultiplier int, synonymsExactMatch bool) ds.Datasource <span class="cov8" title="1">{
+
         datasource, err := postgres.NewPostgres(
                 dbConn,
                 timeout,
@@ -4252,6 +4282,7 @@ func newDatasource(e *engine.Engine, dbConn string, searchIndex string, searchIn
                 primarySuggestMultiplier,
                 rankThreshold,
                 preRankLimitMultiplier,
+                synonymsExactMatch,
         )
         if err != nil </span><span class="cov0" title="0">{
                 log.Fatalf("failed to create datasource: %v", err)
