@@ -99,9 +99,9 @@
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.4%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.1%)</option>
 				
-				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (82.5%)</option>
+				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
 				
 				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
 				
@@ -2776,7 +2776,7 @@ type Load interface {
         Init(index string, srid int, lang language.Tag) error
 
         // Load records into search index
-        Load(records []t.SearchIndexRecord, index string) (int64, error)
+        Load(collectionID string, records []t.SearchIndexRecord, index string) (int64, error)
 
         // Optimize once ETL is completed (optionally)
         Optimize() error
@@ -2845,7 +2845,7 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                         return fmt.Errorf("failed to transform raw records to search index records: %w", err)
                 }</span>
                 <span class="cov8" title="1">log.Printf("transform completed, %d source records transformed into %d target records", sourceRecordCount, len(targetRecords))
-                loaded, err := target.Load(targetRecords, searchIndex)
+                loaded, err := target.Load(collection.ID, targetRecords, searchIndex)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed loading records into target: %w", err)
                 }</span>
@@ -3043,6 +3043,10 @@ func NewPostgres(dbConn string) (*Postgres, error) <span class="cov8" title="1">
         if err != nil </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("unable to connect to database: %w", err)
         }</span>
+        <span class="cov8" title="1">err = createExtensions(ctx, db)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
         // add support for Go &lt;-&gt; PostGIS conversions
         <span class="cov8" title="1">if err := pgxgeom.Register(ctx, db); err != nil </span><span class="cov0" title="0">{
                 return nil, err
@@ -3054,8 +3058,15 @@ func (p *Postgres) Close() <span class="cov8" title="1">{
         _ = p.db.Close(p.ctx)
 }</span>
 
-func (p *Postgres) Load(records []t.SearchIndexRecord, index string) (int64, error) <span class="cov8" title="1">{
-        loaded, err := p.db.CopyFrom(
+func (p *Postgres) Load(collectionID string, records []t.SearchIndexRecord, index string) (int64, error) <span class="cov8" title="1">{
+        partition := `create table if not exists search_index_` + collectionID +
+                ` partition of search_index for values in ('` + collectionID + `');`
+        _, err := p.db.Exec(p.ctx, partition)
+        if err != nil </span><span class="cov0" title="0">{
+                return -1, fmt.Errorf("error creating partition: %s Error: %w", collectionID, err)
+        }</span>
+
+        <span class="cov8" title="1">loaded, err := p.db.CopyFrom(
                 p.ctx,
                 pgx.Identifier{index},
                 []string{"feature_id", "external_fid", "collection_id", "collection_version", "display_name", "suggest", "geometry_type", "bbox", "geometry"},
@@ -3083,7 +3094,6 @@ func (p *Postgres) Optimize() error <span class="cov8" title="1">{
 // Since not all DDL in Postgres support the "if not exists" syntax we use a bit
 // of pl/pgsql to make it idempotent.
 func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span class="cov8" title="1">{
-
         geometryType := `
                 do $$ begin
                     create type geometry_type as enum ('POINT', 'MULTIPOINT', 'LINESTRING', 'MULTILINESTRING', 'POLYGON', 'MULTIPOLYGON');
@@ -3134,7 +3144,8 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
                 geometry            geometry(point, %[2]d)   null,
             ts                  tsvector                 generated always as (to_tsvector('custom_dict', suggest)) stored,
                 primary key (id, collection_id, collection_version)
-        ) -- partition by list(collection_id);`, index, srid) // TODO partitioning comes later
+        ) partition by list(collection_id);`, index, srid)
+
         _, err = p.db.Exec(p.ctx, searchIndexTable)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating search index table: %w", err)
@@ -3175,6 +3186,16 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
         }</span>
 
         <span class="cov8" title="1">return err</span>
+}
+
+func createExtensions(ctx context.Context, db *pgx.Conn) error <span class="cov8" title="1">{
+        for _, ext := range []string{"postgis", "unaccent"} </span><span class="cov8" title="1">{
+                _, err := db.Exec(ctx, `create extension if not exists `+ext+`;`)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("error creating %s extension: %w", ext, err)
+                }</span>
+        }
+        <span class="cov8" title="1">return nil</span>
 }
 </pre>
 		
@@ -3218,10 +3239,14 @@ type SearchIndexRecord struct {
         Geometry          *geom.Point
 }
 
-type Transformer struct{}
+type Transformer struct {
+        parsedTemplates map[string]*template.Template
+}
 
 func NewTransformer() *Transformer <span class="cov8" title="1">{
-        return &amp;Transformer{}
+        return &amp;Transformer{
+                parsedTemplates: make(map[string]*template.Template),
+        }
 }</span>
 
 func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatialCollection) ([]SearchIndexRecord, error) <span class="cov8" title="1">{
@@ -3277,18 +3302,23 @@ func (t Transformer) Transform(records []RawRecord, collection config.GeoSpatial
 }
 
 func (t Transformer) renderTemplate(templateFromConfig string, fieldValuesByName map[string]string) (string, error) <span class="cov8" title="1">{
-        parsedTemplate, err := template.New("").
-                Funcs(engine.GlobalTemplateFuncs).
-                Option("missingkey=zero").
-                Parse(templateFromConfig)
-        if err != nil </span><span class="cov0" title="0">{
-                return "", err
-        }</span>
+        parsedTemplate, ok := t.parsedTemplates[templateFromConfig]
+        if !ok </span><span class="cov8" title="1">{
+                newTemplate, err := template.New("").
+                        Funcs(engine.GlobalTemplateFuncs).
+                        Option("missingkey=zero").
+                        Parse(templateFromConfig)
+                if err != nil </span><span class="cov0" title="0">{
+                        return "", err
+                }</span>
+                <span class="cov8" title="1">t.parsedTemplates[templateFromConfig] = newTemplate
+                parsedTemplate = newTemplate</span>
+        }
         <span class="cov8" title="1">var b bytes.Buffer
-        if err = parsedTemplate.Execute(&amp;b, fieldValuesByName); err != nil </span><span class="cov0" title="0">{
+        if err := parsedTemplate.Execute(&amp;b, fieldValuesByName); err != nil </span><span class="cov0" title="0">{
                 return "", err
         }</span>
-        <span class="cov8" title="1">return strings.TrimSpace(b.String()), err</span>
+        <span class="cov8" title="1">return strings.TrimSpace(b.String()), nil</span>
 }
 
 func (r RawRecord) transformBbox() (*geom.Polygon, error) <span class="cov8" title="1">{
