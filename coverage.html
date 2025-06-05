@@ -191,6 +191,7 @@ const (
         primarySuggestMultiplier = "primary-suggest-multiplier"
         rankThreshold            = "rank-threshold"
         preRankLimitMultiplier   = "pre-rank-limit-multiplier"
+        preRankWordCountCutoff   = "pre-rank-word-count-cutoff"
         synonymsExactMatch       = "synonyms-exact-match"
 )
 
@@ -378,6 +379,13 @@ func main() <span class="cov0" title="0">{
                                         Required: false,
                                         Value:    10,
                                 },
+                                &amp;cli.IntFlag{
+                                        Name:     preRankWordCountCutoff,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(preRankWordCountCutoff)},
+                                        Usage:    "Pre-ranking is based on word count. Results with a word count above this cutoff are not eligible for pre-ranking",
+                                        Required: false,
+                                        Value:    3,
+                                },
                                 &amp;cli.BoolFlag{
                                         Name:     synonymsExactMatch,
                                         EnvVars:  []string{strcase.ToScreamingSnake(synonymsExactMatch)},
@@ -418,6 +426,7 @@ func main() <span class="cov0" title="0">{
                                         c.Float64(primarySuggestMultiplier),
                                         c.Int(rankThreshold),
                                         c.Int(preRankLimitMultiplier),
+                                        c.Int(preRankWordCountCutoff),
                                         c.Bool(synonymsExactMatch),
                                 )
                                 if err != nil </span><span class="cov0" title="0">{
@@ -3560,12 +3569,13 @@ type Postgres struct {
         primarySuggestMultiplier float64
         rankThreshold            int
         preRankLimitMultiplier   int
+        preRankWordCountCutoff   int
         synonymsExactMatch       bool
 }
 
 func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, searchIndexSrid d.SRID,
         rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int,
-        preRankLimitMultiplier int, synonymsExactMatch bool) (*Postgres, error) <span class="cov8" title="1">{
+        preRankLimitMultiplier int, preRankWordCountCutoff int, synonymsExactMatch bool) (*Postgres, error) <span class="cov8" title="1">{
 
         ctx := context.Background()
         config, err := pgxpool.ParseConfig(dbConn)
@@ -3592,6 +3602,7 @@ func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, 
                 primarySuggestMultiplier,
                 rankThreshold,
                 preRankLimitMultiplier,
+                preRankWordCountCutoff,
                 synonymsExactMatch,
         }, nil</span>
 }
@@ -3627,7 +3638,8 @@ func (p *Postgres) SearchFeaturesAcrossCollections(ctx context.Context, searchQu
                 p.exactMatchMultiplier,
                 p.primarySuggestMultiplier,
                 p.rankThreshold,
-                p.preRankLimitMultiplier}, bboxQueryArgs...)
+                p.preRankLimitMultiplier,
+                p.preRankWordCountCutoff}, bboxQueryArgs...)
         rows, err := p.db.Query(queryCtx, sql, queryArgs...)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("query '%s' failed: %w", sql, err)
@@ -3733,7 +3745,8 @@ func makeSQL(index string, srid d.SRID, bboxFilter string) string <span class="c
                                                 results r
                                         WHERE
                                                 -- pre-rank more then rank threshold results by ordering on suggest length and display_name
-                                                CASE WHEN (SELECT c from results_count) = $10 THEN 1 = 1 END
+                                                CASE WHEN (SELECT c from results_count) = $10 THEN 1 = 1 END AND
+                                                array_length(string_to_array(r.suggest, ' '), 1) &lt;= $12
                                         ORDER BY
                                                 array_length(string_to_array(r.suggest, ' '), 1) ASC,
                                                 r.display_name COLLATE "custom_numeric" ASC
@@ -4176,7 +4189,7 @@ type Search struct {
 
 func NewSearch(e *engine.Engine, dbConn string, searchIndex string, searchIndexSrid int, rewritesFile string,
         synonymsFile string, rankNormalization int, exactMatchMultiplier float64, primarySuggestMultiplier float64,
-        rankThreshold int, preRankLimitMultiplier int, synonymsExactMatch bool) (*Search, error) <span class="cov8" title="1">{
+        rankThreshold int, preRankLimitMultiplier int, preRankWordCountCutoff int, synonymsExactMatch bool) (*Search, error) <span class="cov8" title="1">{
 
         queryExpansion, err := NewQueryExpansion(rewritesFile, synonymsFile)
         if err != nil </span><span class="cov0" title="0">{
@@ -4194,6 +4207,7 @@ func NewSearch(e *engine.Engine, dbConn string, searchIndex string, searchIndexS
                         primarySuggestMultiplier,
                         rankThreshold,
                         preRankLimitMultiplier,
+                        preRankWordCountCutoff,
                         synonymsExactMatch,
                 ),
                 json:           newJSONFeatures(e),
@@ -4291,7 +4305,7 @@ func (s *Search) enrichFeaturesWithHref(fc *domain.FeatureCollection, outputCRS 
 
 func newDatasource(e *engine.Engine, dbConn string, searchIndex string, searchIndexSrid int, rankNormalization int,
         exactMatchMultiplier float64, primarySuggestMultiplier float64, rankThreshold int,
-        preRankLimitMultiplier int, synonymsExactMatch bool) ds.Datasource <span class="cov8" title="1">{
+        preRankLimitMultiplier int, preRankWordCountCutoff int, synonymsExactMatch bool) ds.Datasource <span class="cov8" title="1">{
 
         datasource, err := postgres.NewPostgres(
                 dbConn,
@@ -4303,6 +4317,7 @@ func newDatasource(e *engine.Engine, dbConn string, searchIndex string, searchIn
                 primarySuggestMultiplier,
                 rankThreshold,
                 preRankLimitMultiplier,
+                preRankWordCountCutoff,
                 synonymsExactMatch,
         )
         if err != nil </span><span class="cov0" title="0">{
