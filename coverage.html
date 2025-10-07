@@ -95,7 +95,7 @@
 				
 				<option value="file19">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/etl/etl.go (81.1%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/etl/etl.go (81.5%)</option>
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
@@ -103,7 +103,7 @@
 				
 				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
 				
-				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.5%)</option>
+				<option value="file24">github.com/PDOK/gomagpie/internal/ogc/common/core/main.go (93.3%)</option>
 				
 				<option value="file25">github.com/PDOK/gomagpie/internal/ogc/common/geospatial/main.go (100.0%)</option>
 				
@@ -183,6 +183,7 @@ const (
         featureTableFidFlag      = "fid"
         featureTableGeomFlag     = "geom"
         pageSizeFlag             = "page-size"
+        skipOptimizeFlag         = "skip-optimize"
         rewritesFileFlag         = "rewrites-file"
         synonymsFileFlag         = "synonyms-file"
         languageFlag             = "lang"
@@ -301,7 +302,7 @@ var (
         }
 )
 
-//nolint:funlen
+//nolint:funlen,maintidx
 func main() <span class="cov0" title="0">{
         app := cli.NewApp()
         app.Name = appName
@@ -524,6 +525,13 @@ func main() <span class="cov0" title="0">{
                                         Required: false,
                                         Value:    10000,
                                 },
+                                &amp;cli.BoolFlag{
+                                        Name:     skipOptimizeFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(skipOptimizeFlag)},
+                                        Usage:    "Skip running VACUUM ANALYZE on the search index after import",
+                                        Required: false,
+                                        Value:    false,
+                                },
                         },
                         Action: func(c *cli.Context) error <span class="cov0" title="0">{
                                 dbConn := flagsToDBConnStr(c)
@@ -542,7 +550,7 @@ func main() <span class="cov0" title="0">{
                                         return fmt.Errorf("no configured collection found with id: %s", collectionID)
                                 }</span>
                                 <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), featureTable,
-                                        c.Int(pageSizeFlag), dbConn)</span>
+                                        c.Int(pageSizeFlag), c.Bool(skipOptimizeFlag), dbConn)</span>
                         },
                 },
         }
@@ -802,45 +810,6 @@ const (
         CookieMaxAge = 60 * 60 * 24
 )
 
-// NewConfig read YAML config file, required to start Gomagpie
-func NewConfig(configFile string) (*Config, error) <span class="cov8" title="1">{
-        yamlData, err := os.ReadFile(configFile)
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, fmt.Errorf("failed to read config file %w", err)
-        }</span>
-
-        // expand environment variables
-        <span class="cov8" title="1">yamlData = []byte(os.ExpandEnv(string(yamlData)))
-
-        var config *Config
-        err = yaml.Unmarshal(yamlData, &amp;config)
-        if err != nil </span><span class="cov8" title="1">{
-                return nil, fmt.Errorf("failed to unmarshal config file, error: %w", err)
-        }</span>
-        <span class="cov8" title="1">err = validateLocalPaths(config)
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, fmt.Errorf("validation error in config file, error: %w", err)
-        }</span>
-        <span class="cov8" title="1">return config, nil</span>
-}
-
-// UnmarshalYAML hooks into unmarshalling to set defaults and validate config
-func (c *Config) UnmarshalYAML(unmarshal func(interface{}) error) error <span class="cov8" title="1">{
-        type cfg Config
-        if err := unmarshal((*cfg)(c)); err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-
-        // init config
-        <span class="cov8" title="1">if err := setDefaults(c); err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-        <span class="cov8" title="1">if err := validate(c); err != nil </span><span class="cov8" title="1">{
-                return err
-        }</span>
-        <span class="cov8" title="1">return nil</span>
-}
-
 type Config struct {
         // Version of the API. When releasing a new version which contains backwards-incompatible changes, a new major version must be released.
         Version string `yaml:"version" json:"version" validate:"required,semver" default:"1.0.0"`
@@ -886,6 +855,45 @@ type Config struct {
 
         // Collections offered through this API
         Collections GeoSpatialCollections `yaml:"collections,omitempty" json:"collections,omitempty" validate:"required,dive"`
+}
+
+// NewConfig read YAML config file, required to start Gomagpie
+func NewConfig(configFile string) (*Config, error) <span class="cov8" title="1">{
+        yamlData, err := os.ReadFile(configFile)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("failed to read config file %w", err)
+        }</span>
+
+        // expand environment variables
+        <span class="cov8" title="1">yamlData = []byte(os.ExpandEnv(string(yamlData)))
+
+        var config *Config
+        err = yaml.Unmarshal(yamlData, &amp;config)
+        if err != nil </span><span class="cov8" title="1">{
+                return nil, fmt.Errorf("failed to unmarshal config file, error: %w", err)
+        }</span>
+        <span class="cov8" title="1">err = validateLocalPaths(config)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("validation error in config file, error: %w", err)
+        }</span>
+        <span class="cov8" title="1">return config, nil</span>
+}
+
+// UnmarshalYAML hooks into unmarshalling to set defaults and validate config
+func (c *Config) UnmarshalYAML(unmarshal func(any) error) error <span class="cov8" title="1">{
+        type cfg Config
+        if err := unmarshal((*cfg)(c)); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        // init config
+        <span class="cov8" title="1">if err := setDefaults(c); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if err := validate(c); err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">return nil</span>
 }
 
 type License struct {
@@ -999,7 +1007,7 @@ type Language struct {
 // MarshalJSON turn language tag into JSON
 // Value instead of pointer receiver because only that way it can be used for both.
 func (l Language) MarshalJSON() ([]byte, error) <span class="cov8" title="1">{
-        return json.Marshal(l.Tag.String())
+        return json.Marshal(l.String())
 }</span>
 
 // UnmarshalJSON turn JSON into Language
@@ -1072,7 +1080,7 @@ func (u URL) MarshalJSON() ([]byte, error) <span class="cov8" title="1">{
         if u.URL == nil </span><span class="cov8" title="1">{
                 return json.Marshal("")
         }</span>
-        <span class="cov8" title="1">return json.Marshal(u.URL.String())</span>
+        <span class="cov8" title="1">return json.Marshal(u.String())</span>
 }
 
 // UnmarshalJSON parses a string to URL and also removes trailing slash if present,
@@ -1083,11 +1091,11 @@ func (u *URL) UnmarshalJSON(b []byte) error <span class="cov8" title="1">{
 
 // MarshalYAML turns URL into YAML.
 // Value instead of pointer receiver because only that way it can be used for both.
-func (u URL) MarshalYAML() (interface{}, error) <span class="cov8" title="1">{
+func (u URL) MarshalYAML() (any, error) <span class="cov8" title="1">{
         if u.URL == nil </span><span class="cov8" title="1">{
                 return "", nil
         }</span>
-        <span class="cov8" title="1">return u.URL.String(), nil</span>
+        <span class="cov8" title="1">return u.String(), nil</span>
 }
 
 // DeepCopyInto copies the receiver, writes into out.
@@ -1430,50 +1438,6 @@ func (e *Engine) Start(address string, debugPort int, shutdownDelay int) error <
         <span class="cov8" title="1">return e.startServer("main server", address, shutdownDelay, e.Router)</span>
 }
 
-// startServer creates and starts an HTTP server, also takes care of graceful shutdown
-func (e *Engine) startServer(name string, address string, shutdownDelay int, router *chi.Mux) error <span class="cov8" title="1">{
-        // create HTTP server
-        server := http.Server{
-                Addr:    address,
-                Handler: router,
-
-                ReadTimeout:       15 * time.Second,
-                ReadHeaderTimeout: 15 * time.Second,
-        }
-
-        ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
-        defer stop()
-
-        go func() </span><span class="cov8" title="1">{
-                log.Printf("%s listening on http://%2s", name, address)
-                // ListenAndServe always returns a non-nil error. After Shutdown or
-                // Close, the returned error is ErrServerClosed
-                if err := server.ListenAndServe(); err != nil &amp;&amp; !errors.Is(err, http.ErrServerClosed) </span><span class="cov0" title="0">{
-                        log.Fatalf("failed to shutdown %s: %v", name, err)
-                }</span>
-        }()
-
-        // listen for interrupt signal and then perform shutdown
-        <span class="cov8" title="1">&lt;-ctx.Done()
-        stop()
-
-        // execute shutdown hooks
-        for _, shutdownHook := range e.shutdownHooks </span><span class="cov8" title="1">{
-                shutdownHook()
-        }</span>
-
-        <span class="cov8" title="1">if shutdownDelay &gt; 0 </span><span class="cov8" title="1">{
-                log.Printf("stop signal received, initiating shutdown of %s after %d seconds delay", name, shutdownDelay)
-                time.Sleep(time.Duration(shutdownDelay) * time.Second)
-        }</span>
-        <span class="cov8" title="1">log.Printf("shutting down %s gracefully", name)
-
-        // shutdown with a max timeout.
-        timeoutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-        defer cancel()
-        return server.Shutdown(timeoutCtx)</span>
-}
-
 // RegisterShutdownHook register a func to execute during graceful shutdown, e.g. to clean up resources.
 func (e *Engine) RegisterShutdownHook(fn func()) <span class="cov8" title="1">{
         e.shutdownHooks = append(e.shutdownHooks, fn)
@@ -1496,24 +1460,6 @@ func (e *Engine) RenderTemplates(urlPath string, breadcrumbs []Breadcrumb, keys 
 func (e *Engine) RenderTemplatesWithParams(urlPath string, params any, breadcrumbs []Breadcrumb, keys ...TemplateKey) <span class="cov0" title="0">{
         e.renderTemplates(urlPath, params, breadcrumbs, true, keys...)
 }</span>
-
-func (e *Engine) renderTemplates(urlPath string, params any, breadcrumbs []Breadcrumb, validate bool, keys ...TemplateKey) <span class="cov8" title="1">{
-        for _, key := range keys </span><span class="cov8" title="1">{
-                e.Templates.renderAndSaveTemplate(key, breadcrumbs, params)
-
-                if validate </span><span class="cov8" title="1">{
-                        // we already perform OpenAPI validation here during startup to catch
-                        // issues early on, in addition to runtime OpenAPI response validation
-                        // all templates are created in all available languages, hence all are checked
-                        for lang := range e.Templates.localizers </span><span class="cov8" title="1">{
-                                key.Language = lang
-                                if err := e.validateStaticResponse(key, urlPath); err != nil </span><span class="cov0" title="0">{
-                                        log.Fatal(err)
-                                }</span>
-                        }
-                }
-        }
-}
 
 // RenderAndServePage renders an already parsed HTML or non-HTML template on-the-fly depending
 // on the format in the given TemplateKey. The result isn't store in engine, it's served directly to the client.
@@ -1567,39 +1513,6 @@ func (e *Engine) Serve(w http.ResponseWriter, r *http.Request,
         validateRequest bool, validateResponse bool, contentType string, output []byte) <span class="cov8" title="1">{
         e.serve(w, r, nil, validateRequest, validateResponse, contentType, output)
 }</span>
-
-func (e *Engine) serve(w http.ResponseWriter, r *http.Request, templateKey *TemplateKey,
-        validateRequest bool, validateResponse bool, contentType string, output []byte) <span class="cov8" title="1">{
-
-        if validateRequest </span><span class="cov8" title="1">{
-                if err := e.OpenAPI.ValidateRequest(r); err != nil </span><span class="cov0" title="0">{
-                        log.Printf("%v", err.Error())
-                        RenderProblem(ProblemBadRequest, w, err.Error())
-                        return
-                }</span>
-        }
-
-        <span class="cov8" title="1">if templateKey != nil </span><span class="cov8" title="1">{
-                // render output
-                var err error
-                output, err = e.Templates.getRenderedTemplate(*templateKey)
-                if err != nil </span><span class="cov0" title="0">{
-                        log.Printf("%v", err.Error())
-                        RenderProblem(ProblemNotFound, w)
-                        return
-                }</span>
-                <span class="cov8" title="1">contentType = e.CN.formatToMediaType(templateKey.Format)</span>
-        }
-
-        <span class="cov8" title="1">if validateResponse </span><span class="cov8" title="1">{
-                if err := e.OpenAPI.ValidateResponse(contentType, output, r); err != nil </span><span class="cov0" title="0">{
-                        log.Printf("%v", err.Error())
-                        RenderProblem(ProblemServerError, w, err.Error())
-                        return
-                }</span>
-        }
-        <span class="cov8" title="1">writeResponse(w, contentType, output)</span>
-}
 
 // ReverseProxy forwards given HTTP request to given target server, and optionally tweaks response
 func (e *Engine) ReverseProxy(w http.ResponseWriter, r *http.Request, target *url.URL,
@@ -1664,6 +1577,109 @@ func (e *Engine) ReverseProxyAndValidate(w http.ResponseWriter, r *http.Request,
         reverseProxy.ServeHTTP(w, r)</span>
 }
 
+// SafeWrite executes the given http.ResponseWriter.Write while logging errors
+func SafeWrite(write func([]byte) (int, error), body []byte) <span class="cov8" title="1">{
+        _, err := write(body)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Printf("failed to write response: %v", err)
+        }</span>
+}
+
+// startServer creates and starts an HTTP server, also takes care of graceful shutdown
+func (e *Engine) startServer(name string, address string, shutdownDelay int, router *chi.Mux) error <span class="cov8" title="1">{
+        // create HTTP server
+        server := http.Server{
+                Addr:    address,
+                Handler: router,
+
+                ReadTimeout:       15 * time.Second,
+                ReadHeaderTimeout: 15 * time.Second,
+        }
+
+        ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
+        defer stop()
+
+        go func() </span><span class="cov8" title="1">{
+                log.Printf("%s listening on http://%2s", name, address)
+                // ListenAndServe always returns a non-nil error. After Shutdown or
+                // Close, the returned error is ErrServerClosed
+                if err := server.ListenAndServe(); err != nil &amp;&amp; !errors.Is(err, http.ErrServerClosed) </span><span class="cov0" title="0">{
+                        log.Fatalf("failed to shutdown %s: %v", name, err)
+                }</span>
+        }()
+
+        // listen for interrupt signal and then perform shutdown
+        <span class="cov8" title="1">&lt;-ctx.Done()
+        stop()
+
+        // execute shutdown hooks
+        for _, shutdownHook := range e.shutdownHooks </span><span class="cov8" title="1">{
+                shutdownHook()
+        }</span>
+
+        <span class="cov8" title="1">if shutdownDelay &gt; 0 </span><span class="cov8" title="1">{
+                log.Printf("stop signal received, initiating shutdown of %s after %d seconds delay", name, shutdownDelay)
+                time.Sleep(time.Duration(shutdownDelay) * time.Second)
+        }</span>
+        <span class="cov8" title="1">log.Printf("shutting down %s gracefully", name)
+
+        // shutdown with a max timeout.
+        timeoutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+        defer cancel()
+        return server.Shutdown(timeoutCtx)</span>
+}
+
+func (e *Engine) renderTemplates(urlPath string, params any, breadcrumbs []Breadcrumb, validate bool, keys ...TemplateKey) <span class="cov8" title="1">{
+        for _, key := range keys </span><span class="cov8" title="1">{
+                e.Templates.renderAndSaveTemplate(key, breadcrumbs, params)
+
+                if validate </span><span class="cov8" title="1">{
+                        // we already perform OpenAPI validation here during startup to catch
+                        // issues early on, in addition to runtime OpenAPI response validation
+                        // all templates are created in all available languages, hence all are checked
+                        for lang := range e.Templates.localizers </span><span class="cov8" title="1">{
+                                key.Language = lang
+                                if err := e.validateStaticResponse(key, urlPath); err != nil </span><span class="cov0" title="0">{
+                                        log.Fatal(err)
+                                }</span>
+                        }
+                }
+        }
+}
+
+func (e *Engine) serve(w http.ResponseWriter, r *http.Request, templateKey *TemplateKey,
+        validateRequest bool, validateResponse bool, contentType string, output []byte) <span class="cov8" title="1">{
+
+        if validateRequest </span><span class="cov8" title="1">{
+                if err := e.OpenAPI.ValidateRequest(r); err != nil </span><span class="cov0" title="0">{
+                        log.Printf("%v", err.Error())
+                        RenderProblem(ProblemBadRequest, w, err.Error())
+                        return
+                }</span>
+        }
+
+        <span class="cov8" title="1">if templateKey != nil </span><span class="cov8" title="1">{
+                // render output
+                var err error
+                output, err = e.Templates.getRenderedTemplate(*templateKey)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Printf("%v", err.Error())
+                        RenderProblem(ProblemNotFound, w)
+                        return
+                }</span>
+                <span class="cov8" title="1">contentType = e.CN.formatToMediaType(templateKey.Format)</span>
+        }
+
+        <span class="cov8" title="1">if validateResponse </span><span class="cov8" title="1">{
+                if err := e.OpenAPI.ValidateResponse(contentType, output, r); err != nil </span><span class="cov0" title="0">{
+                        log.Printf("%v", err.Error())
+                        RenderProblem(ProblemServerError, w, err.Error())
+                        return
+                }</span>
+        }
+        <span class="cov8" title="1">writeResponse(w, contentType, output)</span>
+}
+
 func removeBody(proxyRes *http.Response) <span class="cov8" title="1">{
         buf := bytes.NewBuffer(make([]byte, 0))
         proxyRes.Body = io.NopCloser(buf)
@@ -1692,14 +1708,6 @@ func writeResponse(w http.ResponseWriter, contentType string, output []byte) <sp
                 w.Header().Set(HeaderContentType, contentType)
         }</span>
         <span class="cov8" title="1">SafeWrite(w.Write, output)</span>
-}
-
-// SafeWrite executes the given http.ResponseWriter.Write while logging errors
-func SafeWrite(write func([]byte) (int, error), body []byte) <span class="cov8" title="1">{
-        _, err := write(body)
-        if err != nil </span><span class="cov0" title="0">{
-                log.Printf("failed to write response: %v", err)
-        }</span>
 }
 </pre>
 		
@@ -2807,8 +2815,8 @@ func CreateSearchIndex(dbConn string, searchIndex string, srid int, lang languag
 // ImportFile import source data into target search index using extract-transform-load principle
 //
 //nolint:funlen
-func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string,
-        table config.FeatureTable, pageSize int, dbConn string) error <span class="cov8" title="1">{
+func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, table config.FeatureTable,
+        pageSize int, skipOptimize bool, dbConn string) error <span class="cov8" title="1">{
 
         details := fmt.Sprintf("file %s (feature table '%s', collection '%s') into search index %s", filePath, table.Name, collection.ID, searchIndex)
         log.Printf("start import of %s", details)
@@ -2863,12 +2871,14 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
         }
         <span class="cov8" title="1">log.Printf("completed import of %s", details)
 
-        log.Println("start optimizing")
-        if err = target.Optimize(); err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("failed optimizing: %w", err)
-        }</span>
-        <span class="cov8" title="1">log.Println("completed optimizing")
-        return nil</span>
+        if !skipOptimize </span><span class="cov8" title="1">{
+                log.Println("start optimizing")
+                if err = target.Optimize(); err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("failed optimizing: %w", err)
+                }</span>
+                <span class="cov8" title="1">log.Println("completed optimizing")</span>
+        }
+        <span class="cov8" title="1">return nil</span>
 }
 
 func newSourceToExtract(filePath string) (Extract, error) <span class="cov8" title="1">{
@@ -3042,8 +3052,7 @@ import (
 )
 
 type Postgres struct {
-        db  *pgx.Conn
-        ctx context.Context
+        db *pgx.Conn
 }
 
 func NewPostgres(dbConn string) (*Postgres, error) <span class="cov8" title="1">{
@@ -3060,26 +3069,25 @@ func NewPostgres(dbConn string) (*Postgres, error) <span class="cov8" title="1">
         <span class="cov8" title="1">if err := pgxgeom.Register(ctx, db); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov8" title="1">return &amp;Postgres{db: db, ctx: ctx}, nil</span>
+        <span class="cov8" title="1">return &amp;Postgres{db: db}, nil</span>
 }
 
 func (p *Postgres) Close() <span class="cov8" title="1">{
-        _ = p.db.Close(p.ctx)
+        _ = p.db.Close(context.Background())
 }</span>
 
 func (p *Postgres) Load(collectionID string, records []t.SearchIndexRecord, index string) (int64, error) <span class="cov8" title="1">{
-        partition := `create table if not exists search_index_` + collectionID +
-                ` partition of search_index for values in ('` + collectionID + `');`
-        _, err := p.db.Exec(p.ctx, partition)
+        partition := fmt.Sprintf(`create table if not exists %[1]s_%[2]s partition of %[1]s for values in ('%[2]s');`, index, collectionID)
+        _, err := p.db.Exec(context.Background(), partition)
         if err != nil </span><span class="cov0" title="0">{
                 return -1, fmt.Errorf("error creating partition: %s Error: %w", collectionID, err)
         }</span>
 
         <span class="cov8" title="1">loaded, err := p.db.CopyFrom(
-                p.ctx,
+                context.Background(),
                 pgx.Identifier{index},
                 []string{"feature_id", "external_fid", "collection_id", "collection_version", "display_name", "suggest", "geometry_type", "bbox", "geometry"},
-                pgx.CopyFromSlice(len(records), func(i int) ([]interface{}, error) </span><span class="cov8" title="1">{
+                pgx.CopyFromSlice(len(records), func(i int) ([]any, error) </span><span class="cov8" title="1">{
                         r := records[i]
                         return []any{r.FeatureID, r.ExternalFid, r.CollectionID, r.CollectionVersion, r.DisplayName, r.Suggest, r.GeometryType, r.Bbox, r.Geometry}, nil
                 }</span>),
@@ -3091,7 +3099,7 @@ func (p *Postgres) Load(collectionID string, records []t.SearchIndexRecord, inde
 }
 
 func (p *Postgres) Optimize() error <span class="cov8" title="1">{
-        _, err := p.db.Exec(p.ctx, `vacuum analyze;`)
+        _, err := p.db.Exec(context.Background(), `vacuum analyze;`)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error performing vacuum analyze: %w", err)
         }</span>
@@ -3109,7 +3117,7 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
                 exception
                     when duplicate_object then null;
                 end $$;`
-        _, err := p.db.Exec(p.ctx, geometryType)
+        _, err := p.db.Exec(context.Background(), geometryType)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating geometry type: %w", err)
         }</span>
@@ -3120,7 +3128,7 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
                 exception
                     when unique_violation then null;
                 end $$;`
-        _, err = p.db.Exec(p.ctx, textSearchConfig)
+        _, err = p.db.Exec(context.Background(), textSearchConfig)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating text search configuration: %w", err)
         }</span>
@@ -3134,11 +3142,12 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
                 exception
                     when unique_violation then null;
                 end $$;`
-        _, err = p.db.Exec(p.ctx, alterTextSearchConfig)
+        _, err = p.db.Exec(context.Background(), alterTextSearchConfig)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error altering text search configuration: %w", err)
         }</span>
 
+        //nolint:dupword
         <span class="cov8" title="1">searchIndexTable := fmt.Sprintf(`
         create table if not exists %[1]s (
                 id                                         serial,
@@ -3155,26 +3164,26 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
                 primary key (id, collection_id, collection_version)
         ) partition by list(collection_id);`, index, srid)
 
-        _, err = p.db.Exec(p.ctx, searchIndexTable)
+        _, err = p.db.Exec(context.Background(), searchIndexTable)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating search index table: %w", err)
         }</span>
 
         // GIN indexes are best for text search
         <span class="cov8" title="1">ginIndex := fmt.Sprintf(`create index if not exists ts_idx on %[1]s using gin(ts);`, index)
-        _, err = p.db.Exec(p.ctx, ginIndex)
+        _, err = p.db.Exec(context.Background(), ginIndex)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating GIN index: %w", err)
         }</span>
 
         // GIST indexes for bbox and geometry columns, to support search within a bounding box
         <span class="cov8" title="1">geometryIndex := fmt.Sprintf(`create index if not exists geometry_idx on %[1]s using gist(geometry);`, index)
-        _, err = p.db.Exec(p.ctx, geometryIndex)
+        _, err = p.db.Exec(context.Background(), geometryIndex)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating GIST index: %w", err)
         }</span>
         <span class="cov8" title="1">bboxIndex := fmt.Sprintf(`create index if not exists bbox_idx on %[1]s using gist(bbox);`, index)
-        _, err = p.db.Exec(p.ctx, bboxIndex)
+        _, err = p.db.Exec(context.Background(), bboxIndex)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating GIST index: %w", err)
         }</span>
@@ -3182,14 +3191,14 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
         // create custom collation to correctly handle "numbers in strings" when sorting results
         // see https://www.postgresql.org/docs/12/collation.html#id-1.6.10.4.5.7.5
         <span class="cov8" title="1">collation := fmt.Sprintf(`create collation if not exists custom_numeric (provider = icu, locale = '%s-u-kn-true');`, lang.String())
-        _, err = p.db.Exec(p.ctx, collation)
+        _, err = p.db.Exec(context.Background(), collation)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating numeric collation: %w", err)
         }</span>
 
         // index used to pre-rank results when generic search terms are used
         <span class="cov8" title="1">preRankIndex := fmt.Sprintf(`create index if not exists pre_rank_idx on %[1]s (array_length(string_to_array(suggest, ' '), 1) asc, display_name collate "custom_numeric" asc);`, index)
-        _, err = p.db.Exec(p.ctx, preRankIndex)
+        _, err = p.db.Exec(context.Background(), preRankIndex)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating pre-rank index: %w", err)
         }</span>
@@ -3364,8 +3373,8 @@ func generateExternalFid(collectionID string, externalFid *config.ExternalFid, e
                 <span class="cov8" title="1">for _, value := range externalFidValues </span><span class="cov8" title="1">{
                         uuidInput += fmt.Sprint(value)
                 }</span>
-                <span class="cov8" title="1">externalFid := uuid.NewSHA1(externalFid.UUIDNamespace, []byte(uuidInput)).String()
-                return &amp;externalFid, nil</span>
+                <span class="cov8" title="1">result := uuid.NewSHA1(externalFid.UUIDNamespace, []byte(uuidInput)).String()
+                return &amp;result, nil</span>
         }
         <span class="cov8" title="1">return nil, nil</span>
 }
@@ -3440,15 +3449,23 @@ func (c *CommonCore) LandingPage() http.HandlerFunc <span class="cov8" title="1"
 func (c *CommonCore) API() http.HandlerFunc <span class="cov8" title="1">{
         return func(w http.ResponseWriter, r *http.Request) </span><span class="cov8" title="1">{
                 format := c.engine.CN.NegotiateFormat(r)
-                if format == engine.FormatHTML </span><span class="cov8" title="1">{
+                switch format </span>{
+                case engine.FormatHTML:<span class="cov8" title="1">
                         c.apiAsHTML(w, r)
-                        return
-                }</span> else<span class="cov8" title="1"> if format == engine.FormatJSON </span><span class="cov8" title="1">{
+                        return</span>
+                case engine.FormatJSON:<span class="cov8" title="1">
                         c.apiAsJSON(w, r)
-                        return
-                }</span>
+                        return</span>
+                }
                 <span class="cov0" title="0">engine.RenderProblem(engine.ProblemNotFound, w)</span>
         }
+}
+
+func (c *CommonCore) Conformance() http.HandlerFunc <span class="cov8" title="1">{
+        return func(w http.ResponseWriter, r *http.Request) </span><span class="cov8" title="1">{
+                key := engine.NewTemplateKeyWithLanguage(templatesDir+"conformance.go."+c.engine.CN.NegotiateFormat(r), c.engine.CN.NegotiateLanguage(w, r))
+                c.engine.ServePage(w, r, key)
+        }</span>
 }
 
 func (c *CommonCore) apiAsHTML(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
@@ -3459,13 +3476,6 @@ func (c *CommonCore) apiAsHTML(w http.ResponseWriter, r *http.Request) <span cla
 func (c *CommonCore) apiAsJSON(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
         c.engine.Serve(w, r, true, true, engine.MediaTypeOpenAPI, c.engine.OpenAPI.SpecJSON)
 }</span>
-
-func (c *CommonCore) Conformance() http.HandlerFunc <span class="cov8" title="1">{
-        return func(w http.ResponseWriter, r *http.Request) </span><span class="cov8" title="1">{
-                key := engine.NewTemplateKeyWithLanguage(templatesDir+"conformance.go."+c.engine.CN.NegotiateFormat(r), c.engine.CN.NegotiateLanguage(w, r))
-                c.engine.ServePage(w, r, key)
-        }</span>
-}
 </pre>
 		
 		<pre class="file" id="file25" style="display: none">package geospatial
@@ -3557,8 +3567,7 @@ import (
 )
 
 type Postgres struct {
-        db  *pgxpool.Pool
-        ctx context.Context
+        db *pgxpool.Pool
 
         queryTimeout    time.Duration
         searchIndex     string
@@ -3593,7 +3602,6 @@ func NewPostgres(dbConn string, queryTimeout time.Duration, searchIndex string, 
 
         <span class="cov8" title="1">return &amp;Postgres{
                 db,
-                ctx,
                 queryTimeout,
                 searchIndex,
                 searchIndexSrid,
