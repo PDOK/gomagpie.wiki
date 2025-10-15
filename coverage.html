@@ -95,11 +95,11 @@
 				
 				<option value="file19">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/etl/etl.go (81.5%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/etl/etl.go (79.3%)</option>
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.1%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (78.5%)</option>
 				
 				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
 				
@@ -2772,10 +2772,11 @@ import (
 // Extract - the 'E' in ETL. Datasource agnostic interface to extract source data.
 type Extract interface {
 
-        // Extract raw records from source database to be transformed and loaded into target search index
-        Extract(table config.FeatureTable, fields []string, externaFidFields []string, where string, limit int, offset int) ([]t.RawRecord, error)
+        // Extract raw records from the source database to be transformed and loaded into the target search index
+        Extract(table config.FeatureTable, fields []string, externaFidFields []string,
+                where string, limit int, offset int) ([]t.RawRecord, error)
 
-        // Close connection to source database
+        // Close connection to the source database
         Close()
 }
 
@@ -2792,17 +2793,26 @@ type Load interface {
         // Init the target database by creating an empty search index
         Init(index string, srid int, lang language.Tag) error
 
-        // Load records into search index
-        Load(collectionID string, records []t.SearchIndexRecord, index string) (int64, error)
+        // PreLoad hook to execute logic before loading records into the search index.
+        // For example, by creating tables or partitions
+        PreLoad(collectionID string, index string) error
 
-        // Optimize once ETL is completed (optionally)
+        // Load records into the search index. Returns the number of records loaded.
+        // Assumes the index is already initialized.
+        Load(records []t.SearchIndexRecord) (int64, error)
+
+        // PostLoad hook to execute logic after loading records into the search index.
+        // For example, by switching partitions or rebuilding indexes.
+        PostLoad(collectionID string, index string) error
+
+        // Optimize once ETL is completed (optional)
         Optimize() error
 
-        // Close connection to target database
+        // Close connection to the target database
         Close()
 }
 
-// CreateSearchIndex creates empty search index in target database
+// CreateSearchIndex creates an empty search index in the target database
 func CreateSearchIndex(dbConn string, searchIndex string, srid int, lang language.Tag) error <span class="cov8" title="1">{
         db, err := newTargetToLoad(dbConn)
         if err != nil </span><span class="cov0" title="0">{
@@ -2812,7 +2822,7 @@ func CreateSearchIndex(dbConn string, searchIndex string, srid int, lang languag
         return db.Init(searchIndex, srid, lang)</span>
 }
 
-// ImportFile import source data into target search index using extract-transform-load principle
+// ImportFile import source data into the target search index using extract-transform-load principle
 //
 //nolint:funlen
 func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, table config.FeatureTable,
@@ -2820,7 +2830,6 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
 
         details := fmt.Sprintf("file %s (feature table '%s', collection '%s') into search index %s", filePath, table.Name, collection.ID, searchIndex)
         log.Printf("start import of %s", details)
-
         if collection.Search == nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("no search configuration found for feature table: %s", table.Name)
         }</span>
@@ -2830,17 +2839,20 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                 return err
         }</span>
         <span class="cov8" title="1">defer source.Close()
-
         target, err := newTargetToLoad(dbConn)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
         <span class="cov8" title="1">defer target.Close()
-
         transformer := t.NewTransformer()
 
+        // pre-load
+        if err = target.PreLoad(collection.ID, searchIndex); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
         // import records in batches depending on page size
-        offset := 0
+        <span class="cov8" title="1">offset := 0
         for </span><span class="cov8" title="1">{
                 log.Println("---")
                 log.Printf("extracting source records from offset %d", offset)
@@ -2862,7 +2874,7 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                         return fmt.Errorf("failed to transform raw records to search index records: %w", err)
                 }</span>
                 <span class="cov8" title="1">log.Printf("transform completed, %d source records transformed into %d target records", sourceRecordCount, len(targetRecords))
-                loaded, err := target.Load(collection.ID, targetRecords, searchIndex)
+                loaded, err := target.Load(targetRecords)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("failed loading records into target: %w", err)
                 }</span>
@@ -2871,10 +2883,15 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
         }
         <span class="cov8" title="1">log.Printf("completed import of %s", details)
 
-        if !skipOptimize </span><span class="cov8" title="1">{
+        // post-load
+        if err = target.PostLoad(collection.ID, searchIndex); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov8" title="1">if !skipOptimize </span><span class="cov8" title="1">{
                 log.Println("start optimizing")
                 if err = target.Optimize(); err != nil </span><span class="cov0" title="0">{
-                        return fmt.Errorf("failed optimizing: %w", err)
+                        return err
                 }</span>
                 <span class="cov8" title="1">log.Println("completed optimizing")</span>
         }
@@ -3051,8 +3068,43 @@ import (
         "golang.org/x/text/language"
 )
 
+const (
+        indexNameFullText = "ts_idx"
+        indexNameGeometry = "geometry_idx"
+        indexNameBbox     = "bbox_idx"
+        indexNamePreRank  = "pre_rank_idx"
+
+        alphaPartition = "_alpha"
+        betaPartition  = "_beta"
+)
+
+var (
+        postgresExtensions = []string{"postgis", "unaccent"}
+
+        indexNames = []string{indexNameFullText, indexNameGeometry, indexNameBbox, indexNamePreRank}
+
+        //nolint:dupword
+        tableDefinition = `
+        create table if not exists %[1]s (
+                id                                         serial,
+                feature_id                         text                                          not null,
+                external_fid        text                     null,
+                collection_id                 text                                         not null,
+                collection_version         int                                          not null,
+                display_name                 text                                         not null,
+                suggest                         text                                         not null,
+                geometry_type                 geometry_type                         not null,
+                bbox                                 geometry(polygon, %[2]d) null,
+                geometry            geometry(point, %[2]d)   null,
+            ts                  tsvector                 generated always as (to_tsvector('custom_dict', suggest)) stored
+        ) %[3]s;`
+)
+
 type Postgres struct {
         db *pgx.Conn
+
+        partitionToLoad   string
+        partitionToDetach string
 }
 
 func NewPostgres(dbConn string) (*Postgres, error) <span class="cov8" title="1">{
@@ -3076,16 +3128,49 @@ func (p *Postgres) Close() <span class="cov8" title="1">{
         _ = p.db.Close(context.Background())
 }</span>
 
-func (p *Postgres) Load(collectionID string, records []t.SearchIndexRecord, index string) (int64, error) <span class="cov8" title="1">{
-        partition := fmt.Sprintf(`create table if not exists %[1]s_%[2]s partition of %[1]s for values in ('%[2]s');`, index, collectionID)
-        _, err := p.db.Exec(context.Background(), partition)
-        if err != nil </span><span class="cov0" title="0">{
-                return -1, fmt.Errorf("error creating partition: %s Error: %w", collectionID, err)
-        }</span>
+func (p *Postgres) PreLoad(collectionID string, index string) error <span class="cov8" title="1">{
+        tablePrefix := index + "_" + collectionID
+        tables := []string{tablePrefix + alphaPartition, tablePrefix + betaPartition}
 
-        <span class="cov8" title="1">loaded, err := p.db.CopyFrom(
+        for _, table := range tables </span><span class="cov8" title="1">{
+                tableIsPartition, err := p.isPartition(table, index)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("error querying partition status for collection: %s Error: %w", collectionID, err)
+                }</span>
+                <span class="cov8" title="1">if tableIsPartition </span><span class="cov8" title="1">{
+                        p.partitionToDetach = table
+                }</span> else<span class="cov8" title="1"> if p.partitionToLoad == "" </span><span class="cov8" title="1">{
+                        p.partitionToLoad = table
+                }</span>
+        }
+
+        <span class="cov8" title="1">if p.partitionToLoad != "" </span><span class="cov8" title="1">{
+                var srid int
+                if err := p.db.QueryRow(context.Background(), `select find_srid('public', $1, 'geometry')`, index).Scan(&amp;srid); err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("error finding SRID of search index: %w", err)
+                }</span>
+                <span class="cov8" title="1">_, err := p.db.Exec(context.Background(), fmt.Sprintf(tableDefinition, p.partitionToLoad, srid, ""))
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("error creating table (which will later be attached as a partition): %w", err)
+                }</span>
+                <span class="cov8" title="1">_, err = p.db.Exec(context.Background(), fmt.Sprintf(`truncate table %[1]s;`, p.partitionToLoad))
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("error truncating table: %w", err)
+                }</span>
+                <span class="cov8" title="1">if err = p.createCheck(collectionID); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">if err = p.createIndexes(p.partitionToLoad, true); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func (p *Postgres) Load(records []t.SearchIndexRecord) (int64, error) <span class="cov8" title="1">{
+        loaded, err := p.db.CopyFrom(
                 context.Background(),
-                pgx.Identifier{index},
+                pgx.Identifier{p.partitionToLoad},
                 []string{"feature_id", "external_fid", "collection_id", "collection_version", "display_name", "suggest", "geometry_type", "bbox", "geometry"},
                 pgx.CopyFromSlice(len(records), func(i int) ([]any, error) </span><span class="cov8" title="1">{
                         r := records[i]
@@ -3098,10 +3183,35 @@ func (p *Postgres) Load(collectionID string, records []t.SearchIndexRecord, inde
         <span class="cov8" title="1">return loaded, nil</span>
 }
 
+func (p *Postgres) PostLoad(collectionID string, index string) error <span class="cov8" title="1">{
+        if p.partitionToDetach != "" </span><span class="cov8" title="1">{
+                detach := fmt.Sprintf(`alter table %[1]s detach partition %[2]s concurrently;`, index, p.partitionToDetach)
+                _, err := p.db.Exec(context.Background(), detach)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("error detaching partition %s from index %s. Error: %w", p.partitionToLoad, index, err)
+                }</span>
+        }
+
+        <span class="cov8" title="1">attach := fmt.Sprintf(`alter table %[1]s attach partition %[2]s for values in ('%[3]s');`, index, p.partitionToLoad, collectionID)
+        _, err := p.db.Exec(context.Background(), attach)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error attaching table %s as partition of index %s. Error: %w", p.partitionToLoad, index, err)
+        }</span>
+
+        <span class="cov8" title="1">for _, indexName := range indexNames </span><span class="cov8" title="1">{
+                attachIndex := fmt.Sprintf(`alter index %[2]s attach partition %[1]s_%[2]s;`, p.partitionToLoad, indexName)
+                _, err = p.db.Exec(context.Background(), attachIndex)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("error attaching partition index to parent index: %s: %w", indexName, err)
+                }</span>
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
 func (p *Postgres) Optimize() error <span class="cov8" title="1">{
         _, err := p.db.Exec(context.Background(), `vacuum analyze;`)
         if err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("error performing vacuum analyze: %w", err)
+                return fmt.Errorf("failed optimizing: error performing vacuum analyze: %w", err)
         }</span>
         <span class="cov8" title="1">return nil</span>
 }
@@ -3147,45 +3257,31 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
                 return fmt.Errorf("error altering text search configuration: %w", err)
         }</span>
 
-        //nolint:dupword
-        <span class="cov8" title="1">searchIndexTable := fmt.Sprintf(`
-        create table if not exists %[1]s (
-                id                                         serial,
-                feature_id                         text                                          not null,
-                external_fid        text                     null,
-                collection_id                 text                                         not null,
-                collection_version         int                                          not null,
-                display_name                 text                                         not null,
-                suggest                         text                                         not null,
-                geometry_type                 geometry_type                         not null,
-                bbox                                 geometry(polygon, %[2]d) null,
-                geometry            geometry(point, %[2]d)   null,
-            ts                  tsvector                 generated always as (to_tsvector('custom_dict', suggest)) stored,
-                primary key (id, collection_id, collection_version)
-        ) partition by list(collection_id);`, index, srid)
-
-        _, err = p.db.Exec(context.Background(), searchIndexTable)
+        // create search index table
+        <span class="cov8" title="1">_, err = p.db.Exec(context.Background(), fmt.Sprintf(tableDefinition, index, srid, "partition by list(collection_id)"))
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating search index table: %w", err)
         }</span>
 
-        // GIN indexes are best for text search
-        <span class="cov8" title="1">ginIndex := fmt.Sprintf(`create index if not exists ts_idx on %[1]s using gin(ts);`, index)
-        _, err = p.db.Exec(context.Background(), ginIndex)
+        // create primary key when it doesn't exist yet
+        <span class="cov8" title="1">pkey := fmt.Sprintf(`
+                do $$
+                begin
+                    if not exists (
+                        select 1
+                        from   pg_constraint
+                        where  conrelid = '%[1]s'::regclass
+                        and    contype = 'p'
+                    )
+                    then
+                        alter table %[1]s
+                        add constraint %[1]s_pkey primary key (id, collection_id, collection_version);
+                    end if;
+                end;
+                $$;`, index)
+        _, err = p.db.Exec(context.Background(), pkey)
         if err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("error creating GIN index: %w", err)
-        }</span>
-
-        // GIST indexes for bbox and geometry columns, to support search within a bounding box
-        <span class="cov8" title="1">geometryIndex := fmt.Sprintf(`create index if not exists geometry_idx on %[1]s using gist(geometry);`, index)
-        _, err = p.db.Exec(context.Background(), geometryIndex)
-        if err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("error creating GIST index: %w", err)
-        }</span>
-        <span class="cov8" title="1">bboxIndex := fmt.Sprintf(`create index if not exists bbox_idx on %[1]s using gist(bbox);`, index)
-        _, err = p.db.Exec(context.Background(), bboxIndex)
-        if err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("error creating GIST index: %w", err)
+                return fmt.Errorf("error creating primary key: %w", err)
         }</span>
 
         // create custom collation to correctly handle "numbers in strings" when sorting results
@@ -3196,23 +3292,96 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
                 return fmt.Errorf("error creating numeric collation: %w", err)
         }</span>
 
-        // index used to pre-rank results when generic search terms are used
-        <span class="cov8" title="1">preRankIndex := fmt.Sprintf(`create index if not exists pre_rank_idx on %[1]s (array_length(string_to_array(suggest, ' '), 1) asc, display_name collate "custom_numeric" asc);`, index)
-        _, err = p.db.Exec(context.Background(), preRankIndex)
-        if err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("error creating pre-rank index: %w", err)
+        <span class="cov8" title="1">if err = p.createIndexes(index, false); err != nil </span><span class="cov0" title="0">{
+                return err
         }</span>
-
         <span class="cov8" title="1">return err</span>
 }
 
 func createExtensions(ctx context.Context, db *pgx.Conn) error <span class="cov8" title="1">{
-        for _, ext := range []string{"postgis", "unaccent"} </span><span class="cov8" title="1">{
+        for _, ext := range postgresExtensions </span><span class="cov8" title="1">{
                 _, err := db.Exec(ctx, `create extension if not exists `+ext+`;`)
                 if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("error creating %s extension: %w", ext, err)
                 }</span>
         }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func (p *Postgres) isPartition(collectionID string, index string) (bool, error) <span class="cov8" title="1">{
+        result := false
+        err := p.db.QueryRow(context.Background(), `select exists (
+                select 1
+                from pg_catalog.pg_inherits as i
+                join pg_catalog.pg_class as parent on i.inhparent = parent.oid
+                join pg_catalog.pg_class as child on i.inhrelid = child.oid
+                where parent.relname = $1
+                  and child.relname = $2
+                  and parent.relkind = 'p' -- p means partitioned table
+            ) as is_partition_of_search_index;`, index, collectionID).Scan(&amp;result)
+        return result, err
+}</span>
+
+func (p *Postgres) createIndexes(table string, usePrefix bool) error <span class="cov8" title="1">{
+        // GIN indexes are best for text search
+        indexName := indexNameFullText
+        if usePrefix </span><span class="cov8" title="1">{
+                indexName = fmt.Sprintf("%s_%s", table, indexNameFullText)
+        }</span>
+        <span class="cov8" title="1">_, err := p.db.Exec(context.Background(), fmt.Sprintf(`create index if not exists %[2]s on only %[1]s using gin(ts);`, table, indexName))
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating GIN index: %w", err)
+        }</span>
+
+        // GIST indexes for geometry column to support search within a bounding box
+        <span class="cov8" title="1">indexName = indexNameGeometry
+        if usePrefix </span><span class="cov8" title="1">{
+                indexName = fmt.Sprintf("%s_%s", table, indexNameGeometry)
+        }</span>
+        <span class="cov8" title="1">_, err = p.db.Exec(context.Background(), fmt.Sprintf(`create index if not exists %[2]s on only %[1]s using gist(geometry);`, table, indexName))
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating geometry GIST index: %w", err)
+        }</span>
+
+        // GIST indexes for bbox column to support search within a bounding box
+        <span class="cov8" title="1">indexName = indexNameBbox
+        if usePrefix </span><span class="cov8" title="1">{
+                indexName = fmt.Sprintf("%s_%s", table, indexNameBbox)
+        }</span>
+        <span class="cov8" title="1">_, err = p.db.Exec(context.Background(), fmt.Sprintf(`create index if not exists %[2]s on only %[1]s using gist(bbox);`, table, indexName))
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating bbox GIST index: %w", err)
+        }</span>
+
+        // index used to pre-rank results when generic search terms are used
+        <span class="cov8" title="1">indexName = indexNamePreRank
+        if usePrefix </span><span class="cov8" title="1">{
+                indexName = fmt.Sprintf("%s_%s", table, indexNamePreRank)
+        }</span>
+        <span class="cov8" title="1">preRankIndex := fmt.Sprintf(`create index if not exists %[2]s on only %[1]s
+                (array_length(string_to_array(suggest, ' '), 1) asc, display_name collate "custom_numeric" asc);`, table, indexName)
+        _, err = p.db.Exec(context.Background(), preRankIndex)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating pre-rank index: %w", err)
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+// CHECK constraint is to avoid ACCESS EXCLUSIVE lock on partition as mentioned on
+// https://www.postgresql.org/docs/current/ddl-partitioning.html#DDL-PARTITIONING-DECLARATIVE-MAINTENANCE
+func (p *Postgres) createCheck(collectionID string) error <span class="cov8" title="1">{
+        dropCheck := fmt.Sprintf(`alter table %[1]s drop constraint if exists %[1]s_col_chk;`, p.partitionToLoad)
+        _, err := p.db.Exec(context.Background(), dropCheck)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error dropping CHECK constraint: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">addCheck := fmt.Sprintf(`alter table if exists %[1]s add constraint %[1]s_col_chk check (collection_id = '%[2]s');`,
+                p.partitionToLoad, collectionID)
+        _, err = p.db.Exec(context.Background(), addCheck)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating CHECK constraint: %w", err)
+        }</span>
         <span class="cov8" title="1">return nil</span>
 }
 </pre>
