@@ -3034,7 +3034,7 @@ func mapRowToRawRecord(row []any, fields []string, externalFidFields []string, t
         bbox := row[1:5]
 
         fid := row[0].(int64)
-        if fid &lt;= 0 </span><span class="cov0" title="0">{
+        if fid &lt; 0 </span><span class="cov0" title="0">{
                 return t.RawRecord{}, errors.New("encountered negative fid")
         }</span>
         <span class="cov8" title="1">geomType := row[5].(string)
