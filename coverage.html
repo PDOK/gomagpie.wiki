@@ -95,11 +95,11 @@
 				
 				<option value="file19">github.com/PDOK/gomagpie/internal/engine/util/maps.go (33.3%)</option>
 				
-				<option value="file20">github.com/PDOK/gomagpie/internal/etl/etl.go (79.3%)</option>
+				<option value="file20">github.com/PDOK/gomagpie/internal/etl/etl.go (79.7%)</option>
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (78.5%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.3%)</option>
 				
 				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
 				
@@ -512,7 +512,7 @@ func main() <span class="cov0" title="0">{
                                         Required: false,
                                         Value:    "geom",
                                 },
-                                &amp;cli.StringFlag{
+                                &amp;cli.StringSliceFlag{
                                         Name:     featureTableFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(featureTableFlag)},
                                         Usage:    "Name of the table in given file to import",
@@ -539,17 +539,20 @@ func main() <span class="cov0" title="0">{
                                 if err != nil </span><span class="cov0" title="0">{
                                         return err
                                 }</span>
-                                <span class="cov0" title="0">featureTable := config.FeatureTable{
-                                        Name: c.String(featureTableFlag),
-                                        FID:  c.String(featureTableFidFlag),
-                                        Geom: c.String(featureTableGeomFlag),
-                                }
-                                collectionID := c.String(collectionIDFlag)
+                                <span class="cov0" title="0">var featureTables []config.FeatureTable
+                                for _, table := range c.StringSlice(featureTableFlag) </span><span class="cov0" title="0">{
+                                        featureTables = append(featureTables, config.FeatureTable{
+                                                Name: table,
+                                                FID:  c.String(featureTableFidFlag),
+                                                Geom: c.String(featureTableGeomFlag),
+                                        })
+                                }</span>
+                                <span class="cov0" title="0">collectionID := c.String(collectionIDFlag)
                                 collection := config.CollectionByID(cfg, collectionID)
                                 if collection == nil </span><span class="cov0" title="0">{
                                         return fmt.Errorf("no configured collection found with id: %s", collectionID)
                                 }</span>
-                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), featureTable,
+                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), featureTables,
                                         c.Int(pageSizeFlag), c.Bool(skipOptimizeFlag), dbConn)</span>
                         },
                 },
@@ -2825,16 +2828,10 @@ func CreateSearchIndex(dbConn string, searchIndex string, srid int, lang languag
 // ImportFile import source data into the target search index using extract-transform-load principle
 //
 //nolint:funlen
-func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, table config.FeatureTable,
+func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, tables []config.FeatureTable,
         pageSize int, skipOptimize bool, dbConn string) error <span class="cov8" title="1">{
 
-        details := fmt.Sprintf("file %s (feature table '%s', collection '%s') into search index %s", filePath, table.Name, collection.ID, searchIndex)
-        log.Printf("start import of %s", details)
-        if collection.Search == nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("no search configuration found for feature table: %s", table.Name)
-        }</span>
-
-        <span class="cov8" title="1">source, err := newSourceToExtract(filePath)
+        source, err := newSourceToExtract(filePath)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
@@ -2851,40 +2848,49 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
                 return err
         }</span>
 
-        // import records in batches depending on page size
-        <span class="cov8" title="1">offset := 0
-        for </span><span class="cov8" title="1">{
-                log.Println("---")
-                log.Printf("extracting source records from offset %d", offset)
-                externalFidFields := []string{}
-                if collection.Search.ETL.ExternalFid != nil </span><span class="cov8" title="1">{
-                        externalFidFields = collection.Search.ETL.ExternalFid.Fields
+        // import each feature table
+        <span class="cov8" title="1">for _, table := range tables </span><span class="cov8" title="1">{
+                details := fmt.Sprintf("file %s (feature table '%s', collection '%s') into search index %s", filePath, table.Name, collection.ID, searchIndex)
+                log.Printf("start import of %s", details)
+                if collection.Search == nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("no search configuration found for feature table: %s", table.Name)
                 }</span>
-                <span class="cov8" title="1">sourceRecords, err := source.Extract(table, collection.Search.Fields, externalFidFields, collection.Search.ETL.Filter, pageSize, offset)
-                if err != nil </span><span class="cov0" title="0">{
-                        return fmt.Errorf("failed extracting source records: %w", err)
-                }</span>
-                <span class="cov8" title="1">sourceRecordCount := len(sourceRecords)
-                if sourceRecordCount == 0 </span><span class="cov8" title="1">{
-                        break</span> // no more batches of records to extract
+
+                // import records in batches depending on page size
+                <span class="cov8" title="1">offset := 0
+                for </span><span class="cov8" title="1">{
+                        log.Println("---")
+                        log.Printf("extracting source records from offset %d", offset)
+                        var externalFidFields []string
+                        if collection.Search.ETL.ExternalFid != nil </span><span class="cov8" title="1">{
+                                externalFidFields = collection.Search.ETL.ExternalFid.Fields
+                        }</span>
+                        <span class="cov8" title="1">sourceRecords, err := source.Extract(table, collection.Search.Fields, externalFidFields, collection.Search.ETL.Filter, pageSize, offset)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return fmt.Errorf("failed extracting source records: %w", err)
+                        }</span>
+                        <span class="cov8" title="1">sourceRecordCount := len(sourceRecords)
+                        if sourceRecordCount == 0 </span><span class="cov8" title="1">{
+                                break</span> // no more batches of records to extract
+                        }
+                        <span class="cov8" title="1">log.Printf("extracted %d source records, starting transform", sourceRecordCount)
+                        targetRecords, err := transformer.Transform(sourceRecords, collection)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return fmt.Errorf("failed to transform raw records to search index records: %w", err)
+                        }</span>
+                        <span class="cov8" title="1">log.Printf("transform completed, %d source records transformed into %d target records", sourceRecordCount, len(targetRecords))
+                        loaded, err := target.Load(targetRecords)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return fmt.Errorf("failed loading records into target: %w", err)
+                        }</span>
+                        <span class="cov8" title="1">log.Printf("loaded %d records into target search index: '%s'", loaded, searchIndex)
+                        offset += pageSize</span>
                 }
-                <span class="cov8" title="1">log.Printf("extracted %d source records, starting transform", sourceRecordCount)
-                targetRecords, err := transformer.Transform(sourceRecords, collection)
-                if err != nil </span><span class="cov0" title="0">{
-                        return fmt.Errorf("failed to transform raw records to search index records: %w", err)
-                }</span>
-                <span class="cov8" title="1">log.Printf("transform completed, %d source records transformed into %d target records", sourceRecordCount, len(targetRecords))
-                loaded, err := target.Load(targetRecords)
-                if err != nil </span><span class="cov0" title="0">{
-                        return fmt.Errorf("failed loading records into target: %w", err)
-                }</span>
-                <span class="cov8" title="1">log.Printf("loaded %d records into target search index: '%s'", loaded, searchIndex)
-                offset += pageSize</span>
+                <span class="cov8" title="1">log.Printf("completed import of %s", details)</span>
         }
-        <span class="cov8" title="1">log.Printf("completed import of %s", details)
 
         // post-load
-        if err = target.PostLoad(collection.ID, searchIndex); err != nil </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if err = target.PostLoad(collection.ID, searchIndex); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
 
@@ -3061,6 +3067,9 @@ func mapRowToRawRecord(row []any, fields []string, externalFidFields []string, t
 import (
         "context"
         "fmt"
+        "log"
+        "strings"
+        "time"
 
         t "github.com/PDOK/gomagpie/internal/etl/transform"
         "github.com/jackc/pgx/v5"
@@ -3076,6 +3085,8 @@ const (
 
         alphaPartition = "_alpha"
         betaPartition  = "_beta"
+
+        postgresDetachErr = "already pending detach in partitioned table"
 )
 
 var (
@@ -3185,11 +3196,18 @@ func (p *Postgres) Load(records []t.SearchIndexRecord) (int64, error) <span clas
 
 func (p *Postgres) PostLoad(collectionID string, index string) error <span class="cov8" title="1">{
         if p.partitionToDetach != "" </span><span class="cov8" title="1">{
-                detach := fmt.Sprintf(`alter table %[1]s detach partition %[2]s concurrently;`, index, p.partitionToDetach)
+        </span>RETRY:
+                <span class="cov8" title="1">detach := fmt.Sprintf(`alter table %[1]s detach partition %[2]s concurrently;`, index, p.partitionToDetach)
                 _, err := p.db.Exec(context.Background(), detach)
                 if err != nil </span><span class="cov0" title="0">{
-                        return fmt.Errorf("error detaching partition %s from index %s. Error: %w", p.partitionToLoad, index, err)
-                }</span>
+                        if strings.Contains(err.Error(), postgresDetachErr) </span><span class="cov0" title="0">{
+                                log.Printf("(another) partition is already being detached from index %s. "+
+                                        "Retrying detach of partition %s in 1 minute.", index, p.partitionToLoad)
+                                time.Sleep(1 * time.Minute)
+                                goto RETRY</span>
+                        }
+                        <span class="cov0" title="0">return fmt.Errorf("error detaching partition %s from index %s. Error: %w", p.partitionToLoad, index, err)</span>
+                }
         }
 
         <span class="cov8" title="1">attach := fmt.Sprintf(`alter table %[1]s attach partition %[2]s for values in ('%[3]s');`, index, p.partitionToLoad, collectionID)
