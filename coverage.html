@@ -99,7 +99,7 @@
 				
 				<option value="file21">github.com/PDOK/gomagpie/internal/etl/extract/geopackage.go (80.0%)</option>
 				
-				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.3%)</option>
+				<option value="file22">github.com/PDOK/gomagpie/internal/etl/load/postgres.go (76.2%)</option>
 				
 				<option value="file23">github.com/PDOK/gomagpie/internal/etl/transform/transform.go (83.6%)</option>
 				
@@ -168,6 +168,7 @@ const (
         shutdownDelayFlag        = "shutdown-delay"
         configFileFlag           = "config-file"
         collectionIDFlag         = "collection-id"
+        collectionVersionFlag    = "collection-version"
         enableTrailingSlashFlag  = "enable-trailing-slash"
         enableCorsFlag           = "enable-cors"
         dbHostFlag               = "db-host"
@@ -237,6 +238,12 @@ var (
                         Usage:    "reference to collection ID in the config file",
                         Required: true,
                         EnvVars:  []string{strcase.ToScreamingSnake(collectionIDFlag)},
+                },
+                collectionVersionFlag: &amp;cli.StringFlag{
+                        Name:     collectionVersionFlag,
+                        Usage:    "version reference of the collection",
+                        Required: true,
+                        EnvVars:  []string{strcase.ToScreamingSnake(collectionVersionFlag)},
                 },
                 enableTrailingSlashFlag: &amp;cli.BoolFlag{
                         Name:     enableTrailingSlashFlag,
@@ -473,6 +480,33 @@ func main() <span class="cov0" title="0">{
                         },
                 },
                 {
+                        Name:     "get-version",
+                        Category: "etl",
+                        Usage:    "Get the version of a collection in a search index",
+                        Flags: []cli.Flag{
+                                commonDBFlags[dbHostFlag],
+                                commonDBFlags[dbPortFlag],
+                                commonDBFlags[dbNameFlag],
+                                commonDBFlags[dbUsernameFlag],
+                                commonDBFlags[dbPasswordFlag],
+                                commonDBFlags[dbSslModeFlag],
+                                &amp;cli.PathFlag{
+                                        Name:     searchIndexFlag,
+                                        EnvVars:  []string{strcase.ToScreamingSnake(searchIndexFlag)},
+                                        Usage:    "Name of search index",
+                                        Required: false,
+                                        Value:    "search_index",
+                                },
+                                serviceFlags[collectionIDFlag],
+                        },
+                        Action: func(c *cli.Context) error <span class="cov0" title="0">{
+                                dbConn := flagsToDBConnStr(c)
+                                version, err := etl.GetVersion(dbConn, c.String(collectionIDFlag), c.String(searchIndexFlag))
+                                fmt.Println(version)
+                                return err
+                        }</span>,
+                },
+                {
                         Name:     "import-file",
                         Category: "etl",
                         Usage:    "Import file into search index",
@@ -485,6 +519,7 @@ func main() <span class="cov0" title="0">{
                                 commonDBFlags[dbSslModeFlag],
                                 serviceFlags[configFileFlag],
                                 serviceFlags[collectionIDFlag],
+                                serviceFlags[collectionVersionFlag],
                                 &amp;cli.PathFlag{
                                         Name:     searchIndexFlag,
                                         EnvVars:  []string{strcase.ToScreamingSnake(searchIndexFlag)},
@@ -552,8 +587,8 @@ func main() <span class="cov0" title="0">{
                                 if collection == nil </span><span class="cov0" title="0">{
                                         return fmt.Errorf("no configured collection found with id: %s", collectionID)
                                 }</span>
-                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.Path(fileFlag), featureTables,
-                                        c.Int(pageSizeFlag), c.Bool(skipOptimizeFlag), dbConn)</span>
+                                <span class="cov0" title="0">return etl.ImportFile(*collection, c.String(searchIndexFlag), c.String(collectionVersionFlag),
+                                        c.Path(fileFlag), featureTables, c.Int(pageSizeFlag), c.Bool(skipOptimizeFlag), dbConn)</span>
                         },
                 },
         }
@@ -2796,6 +2831,9 @@ type Load interface {
         // Init the target database by creating an empty search index
         Init(index string, srid int, lang language.Tag) error
 
+        // Get the current version of a collection loaded in the search index
+        GetVersion(collectionID string, index string) (string, error)
+
         // PreLoad hook to execute logic before loading records into the search index.
         // For example, by creating tables or partitions
         PreLoad(collectionID string, index string) error
@@ -2806,7 +2844,7 @@ type Load interface {
 
         // PostLoad hook to execute logic after loading records into the search index.
         // For example, by switching partitions or rebuilding indexes.
-        PostLoad(collectionID string, index string) error
+        PostLoad(collectionID string, index string, collectionVersion string) error
 
         // Optimize once ETL is completed (optional)
         Optimize() error
@@ -2825,11 +2863,21 @@ func CreateSearchIndex(dbConn string, searchIndex string, srid int, lang languag
         return db.Init(searchIndex, srid, lang)</span>
 }
 
+// GetVersion returns the current version of a collection in the target search index
+func GetVersion(dbConn string, collectionID string, searchIndex string) (string, error) <span class="cov8" title="1">{
+        db, err := newTargetToLoad(dbConn)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">defer db.Close()
+        return db.GetVersion(collectionID, searchIndex)</span>
+}
+
 // ImportFile import source data into the target search index using extract-transform-load principle
 //
 //nolint:funlen
-func ImportFile(collection config.GeoSpatialCollection, searchIndex string, filePath string, tables []config.FeatureTable,
-        pageSize int, skipOptimize bool, dbConn string) error <span class="cov8" title="1">{
+func ImportFile(collection config.GeoSpatialCollection, searchIndex string, collectionVersion string, filePath string,
+        tables []config.FeatureTable, pageSize int, skipOptimize bool, dbConn string) error <span class="cov8" title="1">{
 
         source, err := newSourceToExtract(filePath)
         if err != nil </span><span class="cov0" title="0">{
@@ -2890,7 +2938,7 @@ func ImportFile(collection config.GeoSpatialCollection, searchIndex string, file
         }
 
         // post-load
-        <span class="cov8" title="1">if err = target.PostLoad(collection.ID, searchIndex); err != nil </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if err = target.PostLoad(collection.ID, searchIndex, collectionVersion); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
 
@@ -3109,6 +3157,13 @@ var (
                 geometry            geometry(point, %[2]d)   null,
             ts                  tsvector                 generated always as (to_tsvector('custom_dict', suggest)) stored
         ) %[3]s;`
+
+        metadataTableDefinition = `
+        create table if not exists %[1]s_metadata (
+                collection_id      text                      not null,
+                collection_version uuid                      not null,
+                updated_date       timestamptz default now() not null
+        );`
 )
 
 type Postgres struct {
@@ -3194,7 +3249,7 @@ func (p *Postgres) Load(records []t.SearchIndexRecord) (int64, error) <span clas
         <span class="cov8" title="1">return loaded, nil</span>
 }
 
-func (p *Postgres) PostLoad(collectionID string, index string) error <span class="cov8" title="1">{
+func (p *Postgres) PostLoad(collectionID string, index string, collectionVersion string) error <span class="cov8" title="1">{
         if p.partitionToDetach != "" </span><span class="cov8" title="1">{
         </span>RETRY:
                 <span class="cov8" title="1">detach := fmt.Sprintf(`alter table %[1]s detach partition %[2]s concurrently;`, index, p.partitionToDetach)
@@ -3223,6 +3278,16 @@ func (p *Postgres) PostLoad(collectionID string, index string) error <span class
                         return fmt.Errorf("error attaching partition index to parent index: %s: %w", indexName, err)
                 }</span>
         }
+
+        <span class="cov8" title="1">metadata := fmt.Sprintf(`
+        insert into %[1]s_metadata (collection_id, collection_version)
+        values ('%[2]s', '%[3]s')
+        on conflict (collection_id)
+        do update set collection_version = '%[3]s';`, index, collectionID, collectionVersion)
+        _, err = p.db.Exec(context.Background(), metadata)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error updating metadata table of index %s. Error: %w", index, err)
+        }</span>
         <span class="cov8" title="1">return nil</span>
 }
 
@@ -3232,6 +3297,19 @@ func (p *Postgres) Optimize() error <span class="cov8" title="1">{
                 return fmt.Errorf("failed optimizing: error performing vacuum analyze: %w", err)
         }</span>
         <span class="cov8" title="1">return nil</span>
+}
+
+// Get the current version of a collection in the search index
+func (p *Postgres) GetVersion(collectionID string, index string) (string, error) <span class="cov8" title="1">{
+        currentVersion := ""
+        err := p.db.QueryRow(context.Background(), fmt.Sprintf(`
+        select collection_version
+        from %[2]s_metadata
+        where collection_id = '%[1]s';`, collectionID, index)).Scan(&amp;currentVersion)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", fmt.Errorf("error getting version: %w", err)
+        }</span>
+        <span class="cov8" title="1">return currentVersion, nil</span>
 }
 
 // Init initialize search index. Should be idempotent!
@@ -3282,7 +3360,7 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
         }</span>
 
         // create primary key when it doesn't exist yet
-        <span class="cov8" title="1">pkey := fmt.Sprintf(`
+        <span class="cov8" title="1">primaryKey := fmt.Sprintf(`
                 do $$
                 begin
                     if not exists (
@@ -3297,9 +3375,36 @@ func (p *Postgres) Init(index string, srid int, lang language.Tag) error <span c
                     end if;
                 end;
                 $$;`, index)
-        _, err = p.db.Exec(context.Background(), pkey)
+        _, err = p.db.Exec(context.Background(), primaryKey)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("error creating primary key: %w", err)
+        }</span>
+
+        // create search index metadata table
+        <span class="cov8" title="1">_, err = p.db.Exec(context.Background(), fmt.Sprintf(metadataTableDefinition, index))
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating search index metadata table: %w", err)
+        }</span>
+
+        // create metadata primary key when it doesn't exist yet
+        <span class="cov8" title="1">metadataPrimaryKey := fmt.Sprintf(`
+                do $$
+                begin
+                    if not exists (
+                        select 1
+                        from   pg_constraint
+                        where  conrelid = '%[1]s_metadata'::regclass
+                        and    contype = 'p'
+                    )
+                    then
+                        alter table %[1]s_metadata
+                        add constraint %[1]s_metadata_pkey primary key (collection_id);
+                    end if;
+                end;
+                $$;`, index)
+        _, err = p.db.Exec(context.Background(), metadataPrimaryKey)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("error creating metadata primary key: %w", err)
         }</span>
 
         // create custom collation to correctly handle "numbers in strings" when sorting results
